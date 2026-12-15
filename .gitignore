@@ -1,0 +1,14 @@
+# Gizli anahtarlar: ASLA GitHub'a gitmez
+.env
+
+# Python'un otomatik ürettiği dosyalar
+__pycache__/
+*.pyc
+.venv/
+
+# Kullanıcının kişisel verisi (sohbetler, eklenen dosyalar, veritabanı)
+veri/*
+!veri/.gitkeep
+
+# Editör
+.vscode/
