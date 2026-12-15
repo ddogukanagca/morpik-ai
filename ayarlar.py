@@ -16,7 +16,8 @@ EMBEDDING_MODELI = "gemini-embedding-001"  # Faz 6'da güncel adı doğrulanacak
 # --- Maskot ---
 MASKOT_GENISLIK_PIKSEL = 16
 MASKOT_YUKSEKLIK_PIKSEL = 13
-MASKOT_OLCEK = 5                        # tam sayı: 16x13 -> 80x65, bulanıklaşmaz
+MASKOT_OLCEK = 3                        # tam sayı: 16x13 -> 48x39 (uygulama simgesi boyu), bulanıklaşmaz
+KONUM_DOSYASI = VERI_KLASORU / "konum.json"  # maskotun son yeri
 SURUKLEME_ESIGI = 5                     # bu kadar pikselden az kıpırdarsa "tık" sayılır
 
 # --- Arama ---
