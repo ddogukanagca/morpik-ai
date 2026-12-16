@@ -7,7 +7,7 @@ from unittest import mock
 from core import veritabani, yerel_cevap
 from core.arama import dosya_bulucu
 from core.arama.motor import AramaMotoru
-from core.dosya import ac, dosya_ekleme, klasor_tarama
+from core.dosya import ac, indeksleme, klasor_tarama
 from core.model.akilli_mod import AkilliMod
 from core.model.sohbet import Sohbet
 from core.veritabani import Depo
@@ -158,7 +158,7 @@ class ModelsizSohbetTesti(Temel):
     def test_eklenen_dosyanin_icinden_kart(self):
         yol = self.gecici / "ders.txt"
         yol.write_text("Deadlock: işlemlerin birbirini beklemesi.", encoding="utf-8")
-        dosya_ekleme.dosya_ekle(self.depo, self.alan, yol)
+        indeksleme.dosya_ekle(self.depo, self.alan, yol)
         s = self.sohbet()
         "".join(s.gonder("deadlock nedir"))
         self.assertEqual(s.son_kaynaklar[0].etiket, "ders.txt · Satır 1")

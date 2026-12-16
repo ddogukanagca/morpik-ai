@@ -47,7 +47,6 @@ MAKS_METIN_KARAKTER = 5_000_000         # bir dosyadan bundan fazla yazı çıka
 METIN_UZANTILARI = {".txt", ".md"}
 KOD_UZANTILARI = {".py", ".js", ".ts", ".c", ".h", ".cpp", ".java", ".cs", ".html", ".css", ".sql",
                   ".json", ".sh", ".go", ".rs", ".php", ".kt", ".yml", ".yaml"}
-ARAMA_ESIGI = 0.0                       # zayıf sonuçlarda normal sohbete dön (Faz 6'da ayarlanır)
 
 # --- Klasörler ve ad ile arama ---
 MAKS_TARANAN = 50_000                   # bir klasörden en fazla bu kadar dosya/klasör listelenir

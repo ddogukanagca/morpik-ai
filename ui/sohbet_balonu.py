@@ -4,69 +4,23 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QThread, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
                                QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 import ayarlar
 from core.arama import gommeleme
-from core.dosya import ac, dosya_ekleme, dosya_okuyucu
+from core.dosya import ac, dosya_okuyucu
 from core.model import akilli_mod
-from core.dosya.dosya_okuyucu import DosyaHatasi
 from core.veritabani import TUM
 from ui import tanitim
 from ui.acilir_metin import AcilirMetin
-from ui.gomme_isi import GommeIsi
 from ui.gorunum import ikon
-from ui.indeks_isi import IndeksIsi
+from ui.isler import CevapIsi, DosyaIsi, GommeIsi, IndeksIsi
 from ui.yazisma import Yazisma
 
 PANEL_GENISLIGI = 190
-
-
-class CevapIsi(QThread):
-    """Modelden cevap beklemek saniyeler sürer. Bunu ana (ekran) iş parçacığında yapsaydık
-    pencere donardı. O yüzden ayrı bir iş parçacığında (thread) çalışır, parçaları sinyalle yollar."""
-    parca_geldi = Signal(str)
-
-    def __init__(self, sohbet, metin):
-        super().__init__()
-        self._sohbet = sohbet
-        self._metin = metin
-
-    def run(self):
-        akis = self._sohbet.gonder(self._metin)
-        try:
-            for parca in akis:
-                if self.isInterruptionRequested():   # uygulama kapanıyor
-                    break
-                self.parca_geldi.emit(parca)
-        except Exception as e:  # beklenmedik bir şey olsa da sessizce kaybolmasın
-            self.parca_geldi.emit(f"\n[Beklenmedik hata: {type(e).__name__}]")
-        finally:
-            akis.close()
-
-
-class DosyaIsi(QThread):
-    """Büyük bir PDF okumak birkaç saniye sürebilir; pencere donmasın diye ayrı iş parçacığında çalışır."""
-    sonuc_geldi = Signal(str)
-
-    def __init__(self, depo, alan_id, yollar):
-        super().__init__()
-        self._depo, self.alan_id, self._yollar = depo, alan_id, yollar
-
-    def run(self):
-        for yol in self._yollar:
-            if self.isInterruptionRequested():
-                return
-            try:
-                s = dosya_ekleme.dosya_ekle(self._depo, self.alan_id, yol)
-                self.sonuc_geldi.emit(dosya_ekleme.mesaj(s))
-            except DosyaHatasi as e:
-                self.sonuc_geldi.emit(str(e))
-            except Exception as e:  # beklenmedik bir şey olsa da uygulama çökmesin
-                self.sonuc_geldi.emit(f"{Path(yol).name} eklenemedi ({type(e).__name__}).")
 
 
 STIL = f"""

@@ -7,7 +7,7 @@ from unittest import mock
 
 from core import icerik_arama, soru_turu, yerel_cevap
 from core.arama.motor import AramaMotoru
-from core.dosya import dosya_ekleme, dosya_okuyucu, indeksleme
+from core.dosya import dosya_okuyucu, indeksleme
 from core.dosya.parcalama import etiket
 from core.model.akilli_mod import AkilliMod
 from core.model.sohbet import Sohbet
@@ -78,7 +78,7 @@ class IndeksTesti(Temel):
 
     def test_elle_de_eklenen_dosya_klasor_cikinca_kalir(self):
         self.indeksle()
-        dosya_ekleme.dosya_ekle(self.depo, self.alan, self.kok / "linux.txt")
+        indeksleme.dosya_ekle(self.depo, self.alan, self.kok / "linux.txt")
         self.depo.klasor_sil(self.kimlik)
         self.assertEqual(self.adlar(), ["linux.txt"])
 

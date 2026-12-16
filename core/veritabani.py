@@ -271,12 +271,6 @@ class Depo:
             "SELECT * FROM sohbet WHERE alan_id = ? ORDER BY guncelleme DESC, id DESC", (alan_id,))]
 
     @_kilitli
-    def baslik_guncelle(self, sohbet_id, baslik):
-        with self._db:
-            self._db.execute("UPDATE sohbet SET baslik = ? WHERE id = ?",
-                             (baslik.strip() or "Yeni sohbet", sohbet_id))
-
-    @_kilitli
     def sohbet_sil(self, sohbet_id):
         with self._db:
             self._db.execute("DELETE FROM sohbet WHERE id = ?", (sohbet_id,))
@@ -500,7 +494,7 @@ class Depo:
     @_kilitli
     def icerik_surumu(self):
         """Dosyalar değiştiyse farklı bir değer döner. İkinci parça, BAŞKA bir programın
-        (ör. eval/ara.py) aynı veritabanına yazdığını da gösterir."""
+        (ör. eval/olcum.py) aynı veritabanına yazdığını da gösterir."""
         return self._surum, self._db.execute("PRAGMA data_version").fetchone()[0]
 
     @_kilitli

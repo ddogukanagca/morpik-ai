@@ -1,10 +1,12 @@
 """Seçilen klasörlerdeki dosyaların İÇİNİ okuyup aranabilir parçalar halinde saklar. Ekranı bilmez.
 
-Yalnız yeni ya da değişmiş dosya okunur (boyutu ve değiştirilme zamanı aynıysa atlanır).
+Elle eklenen tek dosya da buradan geçer (dosya_ekle).
+Klasörlerde yalnız yeni ya da değişmiş dosya okunur (boyutu ve değiştirilme zamanı aynıysa atlanır).
 Aynı içerik birkaç yerde duruyorsa bir kez saklanır.
 """
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 import ayarlar
 from core.dosya import dosya_okuyucu
@@ -69,3 +71,30 @@ def _oku(depo, alan_id, klasor, oge, durum):
         hata = str(e) or type(e).__name__
         durum.okunamayan += 1
     depo.icerik_yaz(klasor["id"], oge.goreli, oge.boyut, oge.degisme, ozet, hata)
+
+
+# ---------- Elle eklenen dosya ----------
+@dataclass
+class EklemeSonucu:
+    ad: str
+    yeni: bool          # False: aynı içerik bu alanda zaten vardı
+    kesit_sayisi: int
+
+
+def dosya_ekle(depo, alan_id, yol):
+    """Dosyayı okur, kesitler ve kaydeder. Okunamazsa DosyaHatasi fırlatır."""
+    yol = Path(yol)
+    kesitler = dosya_okuyucu.dosyayi_oku(yol)
+    try:
+        ozet, boyut = dosya_okuyucu.ozet_hesapla(yol), yol.stat().st_size
+    except OSError as e:     # okuduktan hemen sonra silindi ya da kilitlendi
+        raise dosya_okuyucu.DosyaHatasi(f"{yol.name} açılamadı ({type(e).__name__}).")
+    _, yeni = depo.dosya_ekle(alan_id, yol.name, kesitler[0].tur, boyut, ozet, kesitler)
+    return EklemeSonucu(yol.name, yeni, len(kesitler))
+
+
+def ekleme_mesaji(sonuc):
+    """Kullanıcıya gösterilecek kısa durum yazısı."""
+    if not sonuc.yeni:
+        return f"{sonuc.ad} zaten ekli."
+    return f"{sonuc.ad} eklendi ({sonuc.kesit_sayisi} parça)."
