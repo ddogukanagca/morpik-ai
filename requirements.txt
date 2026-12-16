@@ -1,4 +1,5 @@
 # Kurulum: py -m pip install -r requirements.txt
+# Ayrıca Ollama (https://ollama.com) ve modelleri gerekir; bkz. README.md
 PySide6          # Faz 2: pencere ve arayüz
 pypdf            # Faz 5: PDF okuma
 python-docx      # Faz 5: Word okuma

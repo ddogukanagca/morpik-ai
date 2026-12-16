@@ -31,8 +31,9 @@ class AcilirMetin(QWidget):
         duzen.addWidget(self._baslik)
         duzen.addWidget(self._metin)
 
-    def goster(self, baslik, metin, balon: QRect, ekran_alani):
+    def goster(self, baslik, metin, balon: QRect, ekran_alani, yukseklik=YUKSEKLIK):
         """Balonun soluna (sığmazsa üzerine) açar; ekranın dışına taşmaz."""
+        self.resize(GENISLIK, yukseklik)
         self._baslik.setText(baslik)
         self._metin.setPlainText(metin)
         x = balon.left() - self.width() - 6

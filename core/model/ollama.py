@@ -1,0 +1,117 @@
+"""Ollama: bilgisayardaki modellerle konuşur. İnternete istek GİTMEZ (yalnız 127.0.0.1). Ekranı bilmez.
+
+Ollama arka planda çalışan bir programdır; ona bu bilgisayarın içinden HTTP ile istek atılır.
+Ek paket gerekmez (Python'un kendi urllib'i).
+"""
+import http.client
+import json
+import urllib.error
+import urllib.request
+
+import ayarlar
+from core.arama.gomme import GommeHatasi, GommeSaglayici, normallestir
+from core.model.saglayici import Kullanim, Parca, SaglayiciHatasi, SohbetSaglayici
+
+# Bilgisayarda ayarlı bir vekil sunucu (proxy) olsa bile istek dışarı çıkmasın.
+_ACICI = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+# Bağlantı, yarım kalan yanıt ve bozuk JSON hataları.
+_HATALAR = (OSError, ValueError, http.client.HTTPException)
+
+KAPALI = "Ollama çalışmıyor. Başlat menüsünden Ollama'yı aç."
+
+
+def _istek(yol, govde=None, zaman_asimi=None):
+    """Ollama'ya istek atar; açık cevap nesnesini döndürür. Hataları urllib hatası olarak bırakır."""
+    veri = None if govde is None else json.dumps(govde).encode("utf-8")
+    istek = urllib.request.Request(ayarlar.OLLAMA_ADRESI + yol, data=veri,
+                                   headers={"Content-Type": "application/json"})
+    return _ACICI.open(istek, timeout=zaman_asimi or ayarlar.OLLAMA_ZAMAN_ASIMI_SN)
+
+
+def _hata_metni(e, model):
+    if isinstance(e, urllib.error.HTTPError):
+        if e.code == 404:
+            return f"'{model}' modeli yüklü değil. Terminalde: ollama pull {model}"
+        return f"Ollama isteği reddetti (kod {e.code})."
+    if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
+        return "Model zamanında cevap vermedi."
+    return KAPALI
+
+
+def yuklu_mu(model):
+    """Ollama açık ve model indirilmiş mi?"""
+    try:
+        with _istek("/api/tags", zaman_asimi=ayarlar.OLLAMA_YOKLAMA_SN) as yanit:
+            adlar = {m.get("name") for m in json.load(yanit).get("models") or []}
+    except _HATALAR:
+        return False
+    return model in adlar or f"{model}:latest" in adlar
+
+
+class OllamaSaglayici(SohbetSaglayici):
+    ad = "ollama"
+
+    def __init__(self, model=None):
+        self.model = model or ayarlar.SOHBET_MODELI
+
+    def hazir(self):
+        return yuklu_mu(self.model)
+
+    def isit(self):
+        """Modeli belleğe yükletir (soru sormadan). Olmazsa sessizce geçer: ilk soru bekler, o kadar."""
+        try:
+            with _istek("/api/generate", {"model": self.model, "keep_alive": ayarlar.OLLAMA_BELLEKTE_TUT,
+                                          "options": {"num_ctx": ayarlar.OLLAMA_BAGLAM_TOKEN}}) as yanit:
+                yanit.read()
+        except _HATALAR:
+            pass
+
+    def yanit_akisi(self, mesajlar, sistem_talimati="", araclar=None):
+        iletiler = [{"role": "system", "content": sistem_talimati}] if sistem_talimati else []
+        iletiler += [{"role": "assistant" if m.rol == "model" else "user", "content": m.metin}
+                     for m in mesajlar]
+        govde = {"model": self.model, "messages": iletiler, "stream": True,
+                 "think": False,      # uzun iç düşünme yok: cevap hemen akmaya başlasın
+                 "keep_alive": ayarlar.OLLAMA_BELLEKTE_TUT,
+                 "options": {"num_ctx": ayarlar.OLLAMA_BAGLAM_TOKEN, "temperature": ayarlar.OLLAMA_SICAKLIK,
+                             "num_predict": ayarlar.OLLAMA_EN_FAZLA_CEVAP_TOKEN}}
+        try:
+            with _istek("/api/chat", govde) as yanit:
+                for satir in yanit:          # her satır ayrı bir JSON parçasıdır
+                    if not satir.strip():
+                        continue
+                    veri = json.loads(satir)
+                    if veri.get("error"):
+                        raise SaglayiciHatasi(f"Model hata verdi: {str(veri['error'])[:200]}")
+                    kullanim = None
+                    if veri.get("done"):
+                        kullanim = Kullanim(veri.get("prompt_eval_count", 0), veri.get("eval_count", 0))
+                    yield Parca(veri.get("message", {}).get("content", ""), kullanim)
+        except _HATALAR as e:
+            raise SaglayiciHatasi(_hata_metni(e, self.model))
+
+
+class OllamaGomme(GommeSaglayici):
+    ad = "ollama"
+
+    def __init__(self, model=None, boyut=None):
+        self.model = model or ayarlar.GOMME_MODELI
+        self.boyut = boyut or ayarlar.GOMME_BOYUTU
+
+    def gom(self, metinler, gorev="belge"):
+        # EmbeddingGemma soruyu ve belgeyi bu ön eklerle ayırt eder (model kartındaki biçim).
+        on_ek = "task: search result | query: " if gorev == "sorgu" else "title: none | text: "
+        govde = {"model": self.model, "input": [on_ek + m for m in metinler],
+                 "keep_alive": ayarlar.OLLAMA_BELLEKTE_TUT}
+        sure = ayarlar.SORGU_GOMME_ZAMAN_ASIMI_SN if gorev == "sorgu" else None
+        try:
+            with _istek("/api/embed", govde, sure) as yanit:
+                vektorler = json.load(yanit)["embeddings"]
+        except (*_HATALAR, KeyError) as e:
+            raise GommeHatasi(_hata_metni(e, self.model))
+        if len(vektorler) != len(metinler):
+            raise GommeHatasi("Model beklenenden farklı sayıda vektör döndürdü.")
+        if any(len(v) != self.boyut for v in vektorler):
+            raise GommeHatasi(f"Model {self.boyut} sayılık vektör vermedi; ayarlar.py'deki GOMME_BOYUTU'na bak.")
+        return [normallestir(v) for v in vektorler]

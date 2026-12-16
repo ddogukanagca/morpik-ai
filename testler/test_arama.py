@@ -182,7 +182,7 @@ class SurumYukseltmeTesti(unittest.TestCase):
             d.dosya_ekle(alan, "a.md", "metin", 1, "h", [Kesit("merhaba", "a.md", "metin", sira=0)])
             d.kapat()
             db = sqlite3.connect(yol)
-            db.executescript("DROP TABLE gomme; PRAGMA user_version = 2;")   # sürüm 2'ye geri döndür
+            db.executescript("DROP TABLE gomme; DROP TABLE kaynak; DROP TABLE bulunan; DROP TABLE klasor_icerik; ALTER TABLE dosya DROP COLUMN klasorden; PRAGMA user_version = 2;")   # sürüm 2'ye geri döndür
             db.commit(); db.close()
             d2 = Depo(yol)                                                   # açılınca yükselmeli
             self.assertEqual(len(d2.kesitleri_getir(alan)), 1)              # eski veri duruyor

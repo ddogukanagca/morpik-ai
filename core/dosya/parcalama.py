@@ -20,7 +20,7 @@ class Kesit:
 def etiket(k):
     """Kaynak kartında görünecek yazı: 'ders.pdf · Sayfa 14', 'parser.py · Satır 42-68'."""
     if k.sayfa is not None:
-        konum = f"Sayfa {k.sayfa}"
+        konum = f"{'Slayt' if k.tur == 'pptx' else 'Sayfa'} {k.sayfa}"
     elif k.bas is not None:
         birim = "Paragraf" if k.tur == "docx" else "Satır"
         konum = f"{birim} {k.bas}" if k.bas == k.bit else f"{birim} {k.bas}-{k.bit}"

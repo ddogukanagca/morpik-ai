@@ -17,6 +17,15 @@ class Oge:
     degisme: float = 0   # son değiştirilme zamanı (saniye)
 
 
+# Windows: dosyanın içi bu bilgisayarda değil; açmak internetten indirmeyi başlatır.
+_BULUTTA = 0x1000 | 0x40000 | 0x400000
+
+
+def bulutta_mi(durum):
+    """os.stat sonucu yalnız bulutta duran bir dosyaya mı ait?"""
+    return bool(getattr(durum, "st_file_attributes", 0) & _BULUTTA)
+
+
 def _atlanacak(girdi, durum):
     """Gizli/sistem dosyaları, geçici Office dosyaları ve program klasörleri listeye girmez."""
     ad = girdi.name.lower()

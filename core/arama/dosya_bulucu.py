@@ -4,7 +4,7 @@ Dosyaların içine bakmaz; yalnız adına, bulunduğu klasörlerin adına ve tü
 """
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from core.arama.metin_isleme import turkce_kucuk
 
@@ -28,7 +28,8 @@ _BOS_KELIMELER = frozenset(sade(k) for k in (
     "klasörünün klasörler altında altındaydı içinde dosya dosyası dosyam dosyayı dosyalar dosyaları "
     "dosyalarım dosyamı dosyasını bul bulur bulabilir misin mısın musun göster gösterir var mı mi mu mü "
     "aç açar ile ilgili olan bana benim şu su bu o ne adlı isimli kayıtlı duruyor lazım istiyorum ve "
-    "bir de da ki için hakkında koymuştum kaydetmiştim").split())
+    "bir de da ki için hakkında koymuştum kaydetmiştim "
+    "nedir nasıl neden niçin kaç kim kimdir hangileri zaman olur yapılır demek midir").split())
 
 # Günlük kelime -> dosya uzantısı
 _TUR_ADLARI = {
@@ -55,12 +56,14 @@ def sorguyu_ayir(soru):
     for i, k in enumerate(kelimeler):                # "9. hafta" ya da "hafta 9"
         if k.startswith("hafta"):
             for j in (i - 1, i + 1):
-                if 0 <= j < len(kelimeler) and kelimeler[j].isdigit() and j not in kullanilan:
+                if 0 <= j < len(kelimeler) and kelimeler[j].isdigit() and 0 < int(kelimeler[j]) <= 16 \
+                        and j not in kullanilan:
                     terimler.append(("hafta", str(int(kelimeler[j]))))
                     kullanilan |= {i, j}
                     break
     for i, k in enumerate(kelimeler):
-        if i not in kullanilan and k not in _BOS_KELIMELER and (len(k) > 1 or k.isdigit()):
+        if i not in kullanilan and k not in _BOS_KELIMELER and not k.startswith("klasor") \
+                and (len(k) > 1 or k.isdigit()):
             if ("kelime", k) not in terimler:
                 terimler.append(("kelime", k))
     return terimler, klasor_soruluyor
@@ -71,7 +74,7 @@ def haftalar(ad):
     sonuc = set()
     for m in re.finditer(rf"(?:hafta|(?<![a-z])h)[ _\-]*(\d+)({_AY})?", sade(ad)):
         rakam, ay = m.group(1), m.group(2)
-        if ay:       # rakamlar hafta+gün bitişik: "137aralik" -> 13. hafta, 7 Aralık
+        if ay and len(rakam) > 1:       # rakamlar hafta+gün bitişik: "137aralik" -> 13. hafta, 7 Aralık
             for i in range(1, len(rakam)):
                 if 1 <= int(rakam[:i]) <= 16 and rakam[i] != "0" and int(rakam[i:]) <= 31:
                     sonuc.add(int(rakam[:i]))
@@ -97,6 +100,42 @@ def _kelime_puani(terim, sozcukler, en_kisa_on_ek):
     return 0.0
 
 
+def _harf_farki(a, b, sinir):
+    """İki kelime arasında kaç harf hatası var (ekleme, silme, değiştirme, yan yana yer değiştirme).
+    `sinir`ı aşınca sinir+1 döner."""
+    if abs(len(a) - len(b)) > sinir:
+        return sinir + 1
+    onceki2, onceki = None, list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        satir = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            satir[j] = min(onceki[j] + 1, satir[j - 1] + 1, onceki[j - 1] + (a[i - 1] != b[j - 1]))
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                satir[j] = min(satir[j], onceki2[j - 2] + 1)
+        if min(satir) > sinir:
+            return sinir + 1
+        onceki2, onceki = onceki, satir
+    return onceki[-1]
+
+
+def yakin_kelime(terim, sozcukler):
+    """Yazım hatası payıyla en yakın kelime; yoksa None. Kısa kelimede tahmin yapılmaz."""
+    if len(terim) < 4 or terim.isdigit():
+        return None
+    sinir = 1 if len(terim) < 8 else 2
+    en_iyi, en_az = None, sinir + 1
+    for s in sorted(sozcukler):
+        if len(s) < 3 or s.isdigit():
+            continue
+        # Kelimenin başı da denenir: "yetklr" ~ "yetkiler", ek almış adlar ("sureci").
+        fark = _harf_farki(terim, s, sinir)
+        if s[0] == terim[0]:       # baş harfi farklıysa yalnız tam kelime: "liste" ~ "siste(mleri)" olmasın
+            fark = min(fark, _harf_farki(terim, s[:len(terim)], sinir))
+        if fark < en_az:
+            en_iyi, en_az = s, fark
+    return en_iyi
+
+
 @dataclass
 class Bulunan:
     yol: str             # tam yol
@@ -104,6 +143,7 @@ class Bulunan:
     konum: str           # "3.sınıf › linux"
     klasor_mu: bool
     degisme: float = 0
+    kopyalar: list = field(default_factory=list)     # birebir aynı diğerleri: [(yol, konum), ...]
 
 
 @dataclass
@@ -111,6 +151,7 @@ class BulmaSonucu:
     bulunanlar: list     # en iyi `adet` kadarı
     toplam: int = 0      # aynı derecede eşleşen kaç öğe var
     eksik: tuple = ()    # en iyi sonuçlarda bile geçmeyen terimler
+    duzeltmeler: tuple = ()   # yazım hatası sayılanlar: ((yazılan, adlarda bulunan), ...)
 
 
 def _hazirla(kok, oge):
@@ -125,23 +166,37 @@ def _hazirla(kok, oge):
 
 
 def bul(soru, ogeler, adet):
-    """ogeler: [(kök klasör, Oge), ...]. En çok terimi tutan öğeler, en iyisi başta."""
+    """ogeler: [(kök klasör, Oge), ...]. En çok terimi tutan öğeler, en iyisi başta.
+    adet None ise hepsi döner."""
     terimler, klasor_soruluyor = sorguyu_ayir(soru)
     if not terimler:
         return BulmaSonucu([])
+    hazir = [_hazirla(kok, oge) for kok, oge in ogeler]
+
+    def puanla(tur, deger, h):
+        _, ad_sozcukleri, klasor_sozcukleri, uzanti, hafta = h
+        if tur == "hafta":
+            return 1.0 if int(deger) in hafta else 0.0
+        if uzanti and uzanti in _tur_uzantilari(deger):
+            return 0.9
+        return max(_kelime_puani(deger, ad_sozcukleri, 4),
+                   0.8 * _kelime_puani(deger, klasor_sozcukleri, 3))
+
+    # Hiçbir adda geçmeyen kelime yazım hatası olabilir: adlardaki en yakın kelimeyle ara.
+    sozluk = {s for h in hazir for s in (*h[1], *h[2])}
+    duzeltmeler, aranan = [], []
+    for tur, deger in terimler:
+        if tur == "kelime" and not any(puanla(tur, deger, h) for h in hazir):
+            yakin = yakin_kelime(deger, sozluk)
+            if yakin:
+                duzeltmeler.append((deger, yakin))
+                deger = yakin
+        aranan.append((tur, deger))
+
     adaylar = []
-    for kok, oge in ogeler:
-        b, ad_sozcukleri, klasor_sozcukleri, uzanti, hafta = _hazirla(kok, oge)
-        puanlar = []
-        for tur, deger in terimler:
-            if tur == "hafta":
-                puan = 1.0 if int(deger) in hafta else 0.0
-            elif uzanti and uzanti in _tur_uzantilari(deger):
-                puan = 0.9
-            else:
-                puan = max(_kelime_puani(deger, ad_sozcukleri, 4),
-                           0.8 * _kelime_puani(deger, klasor_sozcukleri, 3))
-            puanlar.append(puan)
+    for h in hazir:
+        b = h[0]
+        puanlar = [puanla(tur, deger, h) for tur, deger in aranan]
         tutan = sum(1 for p in puanlar if p)
         if tutan:
             adaylar.append((tutan, sum(puanlar), b.klasor_mu == klasor_soruluyor, b, puanlar))
@@ -154,4 +209,4 @@ def bul(soru, ogeler, adet):
     # "klasör" sorulduysa klasörler, sorulmadıysa dosyalar önce; sonra puan, sonra en yeni.
     iyi.sort(key=lambda a: (not a[2], -a[1], -a[3].degisme, a[3].yol.lower()))
     eksik = tuple(deger for i, (_, deger) in enumerate(terimler) if not any(a[4][i] for a in iyi))
-    return BulmaSonucu([a[3] for a in iyi[:adet]], len(iyi), eksik)
+    return BulmaSonucu([a[3] for a in iyi[:adet]], len(iyi), eksik, tuple(duzeltmeler))

@@ -12,7 +12,8 @@ class AcmaHatasi(Exception):
 
 def calistirilabilir(yol):
     """Açınca PROGRAM olarak çalışacak dosya mı? Bunlara "Aç" sunulmaz, yalnız klasörü gösterilir."""
-    return Path(yol).suffix.lower() in ayarlar.CALISTIRILABILIR_UZANTILAR
+    # Windows addaki sondaki nokta ve boşluğu yok sayar: "a.bat." aslında "a.bat"tır.
+    return Path(str(yol).rstrip(" .")).suffix.lower() not in ayarlar.ACILABILIR_UZANTILAR
 
 
 def _var_olmali(yol):
@@ -24,7 +25,7 @@ def ac(yol):
     """Dosyayı (ya da klasörü) Windows'un varsayılan programıyla açar."""
     _var_olmali(yol)
     if calistirilabilir(yol) and not Path(yol).is_dir():
-        raise AcmaHatasi("Bu dosya bir program; Morpik program çalıştırmaz. 'Klasörü göster'i kullan.")
+        raise AcmaHatasi("Bu tür bir dosya program çalıştırabilir; Morpik açmaz. 'Klasörü göster'i kullan.")
     try:
         os.startfile(str(yol))
     except OSError:
@@ -35,4 +36,7 @@ def klasorde_goster(yol):
     """Dosya Gezgini'ni açar ve dosyayı seçili gösterir."""
     _var_olmali(yol)
     # Windows yollarında tırnak (") bulunamaz; o yüzden tırnak içine almak güvenlidir.
-    subprocess.Popen(f'explorer /select,"{Path(yol)}"')
+    try:
+        subprocess.Popen(f'explorer /select,"{Path(yol)}"')
+    except OSError:
+        raise AcmaHatasi("Dosya Gezgini açılamadı.")

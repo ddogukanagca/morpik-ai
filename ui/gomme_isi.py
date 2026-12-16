@@ -11,7 +11,7 @@ class GommeIsi(QThread):
 
     def __init__(self, depo, gomme, alan_id, sohbet_mesgul):
         super().__init__()
-        self._depo, self._gomme, self._alan_id = depo, gomme, alan_id
+        self._depo, self._gomme, self.alan_id = depo, gomme, alan_id
         self._sohbet_mesgul = sohbet_mesgul
         self._ilk = True
         self.durum = None      # bitince GommeDurumu
@@ -27,6 +27,6 @@ class GommeIsi(QThread):
     def run(self):
         try:
             self.durum = gommeleme.eksikleri_gom(
-                self._depo, self._gomme, self._alan_id, izin=self._izin)
+                self._depo, self._gomme, self.alan_id, izin=self._izin)
         except Exception:      # arka plan işi uygulamayı düşürmesin; arama kelimeyle sürer
             self.durum = None

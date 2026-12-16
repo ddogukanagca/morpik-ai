@@ -207,7 +207,7 @@ class GocTesti(unittest.TestCase):
             yol = Path(k) / "m.db"
             d = Depo(yol)
             sid = d.cift_kaydet(d.ilk_alan_id(), None, "b", "soru", "cevap")
-            d._db.executescript("DROP TABLE kaynak; PRAGMA user_version = 3;")
+            d._db.executescript("DROP TABLE kaynak; DROP TABLE bulunan; DROP TABLE klasor_icerik; ALTER TABLE dosya DROP COLUMN klasorden; PRAGMA user_version = 3;")
             d.kapat()
             d = Depo(yol)
             self.assertEqual([m.metin for m, _ in d.mesajlari_kaynaklariyla(sid)], ["soru", "cevap"])

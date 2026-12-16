@@ -2,12 +2,11 @@
 import sqlite3
 import tempfile
 import unittest
-from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
 import ayarlar
-from core import iz_gunlugu, token_istatistik, veritabani
+from core import iz_gunlugu, veritabani
 from core.arama import gommeleme
 from core.dosya import dosya_okuyucu
 from core.arama.motor import AramaMotoru
@@ -242,21 +241,13 @@ class DayaniklilikTesti(GeciciKlasorlu):
         iz_gunlugu.kaydet(self.iz, "s", "m", 1, 2, 3)
         kayitlar = iz_gunlugu.oku(self.iz)
         self.assertEqual(len(kayitlar), 2)
-        o = token_istatistik.ozet(kayitlar, datetime.now(), datetime(2000, 1, 1), 100)
-        self.assertEqual(o["son_cikis"], 3)
+        self.assertEqual(kayitlar[-1]["cikis_token"], 3)
 
     def test_iz_bom_ve_bozuk_degerli_satirlar(self):
         self.iz.write_bytes(
             '{"zaman": "2026-12-16 10:00:00", "giris_token": 1}\n{"zaman": "bozuk"}\n'
             '{"zaman": "2026-12-16 10:00:00", "giris_token": "5"}\n'.encode("utf-8-sig"))
         self.assertEqual([k["giris_token"] for k in iz_gunlugu.oku(self.iz)], [1])
-
-    def test_gece_yarisini_asan_oturum(self):
-        kayit = lambda z, t: {"zaman": z, "giris_token": t, "cikis_token": t}
-        o = token_istatistik.ozet(
-            [kayit("2026-12-15 23:50:00", 10), kayit("2026-12-16 00:05:00", 5)],
-            datetime(2026, 12, 16, 0, 6), datetime(2026, 12, 15, 23, 45), 1000)
-        self.assertEqual((o["oturum_toplam"], o["bugun_toplam"]), (30, 10))
 
     def test_yarida_kalan_yukseltme_veritabanini_bozmaz(self):
         yol = self.klasor / "v.db"

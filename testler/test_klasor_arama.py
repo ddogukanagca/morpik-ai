@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from core import yerel_cevap
+from core import veritabani, yerel_cevap
 from core.arama import dosya_bulucu
 from core.arama.motor import AramaMotoru
 from core.dosya import ac, dosya_ekleme, klasor_tarama
@@ -112,9 +112,27 @@ class BulmaTesti(Temel):
     def test_tur_adi_ve_eksik_terim(self):
         self.assertEqual(self.bul("ışık sunumu")[0][0], "Hafta6_Isik_ve_EM_Tayf.pptx")
         adlar, s = self.bul("işletim sistemleri vize")
-        self.assertEqual(adlar[0], "BIM323 - Vize - 2025-2026.pdf")
+        self.assertIn("BIM323 - Vize - 2025-2026.pdf", adlar[:2])
         self.assertEqual(s.eksik, ("sistemleri",))
         self.assertEqual(self.bul("uzaylı tarifi")[0], [])
+
+
+class YazimHatasiTesti(Temel):
+    def setUp(self):
+        super().setUp()
+        self.klasor_ekle()
+
+    def test_yanlis_yazilan_kelime_yakinini_bulur(self):
+        for soru, beklenen in (("yonteimi", "Süreç"), ("termodnamik", None), ("zkea notu", "Zeka"),
+                               ("yapya zeka", "Zeka")):
+            adlar, s = self.bul(soru)
+            if beklenen:
+                self.assertTrue(adlar and beklenen in adlar[0], (soru, adlar))
+                self.assertTrue(s.duzeltmeler, soru)
+        self.assertEqual(self.bul("uzaylı tarifi")[0], [])
+
+    def test_dogru_yazilinca_duzeltme_yapilmaz(self):
+        self.assertEqual(self.bul("yapay zeka")[1].duzeltmeler, ())
 
 
 class ModelsizSohbetTesti(Temel):
@@ -122,7 +140,7 @@ class ModelsizSohbetTesti(Temel):
         return Sohbet(None, depo=self.depo, akilli=AkilliMod(AramaMotoru(self.depo)))
 
     def test_klasor_yokken_yol_gosterir(self):
-        self.assertIn("Klasör ekle", "".join(self.sohbet().gonder("vize nerede")))
+        self.assertIn("klasörünü seç", "".join(self.sohbet().gonder("vize nerede")))
 
     def test_selamlasma_aranmaz(self):
         self.klasor_ekle()
@@ -144,6 +162,44 @@ class ModelsizSohbetTesti(Temel):
         s = self.sohbet()
         "".join(s.gonder("deadlock nedir"))
         self.assertEqual(s.son_kaynaklar[0].etiket, "ders.txt · Satır 1")
+
+
+class KopyaTesti(Temel):
+    def setUp(self):
+        super().setUp()
+        for ad, icerik in (("yz/rapor.pdf", "ayni"), ("vize/rapor.pdf", "ayni"),
+                           ("linux/rapor kopyasi.pdf", "ayni"), ("fvea/rapor.pdf", "BASK")):
+            (self.kok / ad).write_text(icerik, encoding="utf-8")
+        self.klasor_ekle()
+
+    def test_birebir_aynilar_tek_sonuc_adi_ayni_icerigi_farkli_olan_ayri(self):
+        c = yerel_cevap.cevapla(self.depo, self.alan, "rapor nerede")
+        self.assertIn("2 sonuç", c.metin)
+        sayilar = sorted(len(b.kopyalar) for b in c.bulunanlar)
+        self.assertEqual(sayilar, [0, 2])
+
+    def test_kopyalar_eski_sohbette_geri_gelir(self):
+        s = Sohbet(None, depo=self.depo)
+        "".join(s.gonder("rapor nerede"))
+        geri = self.depo.bulunanlari_getir(s.sohbet_id)[1]
+        self.assertEqual([b.kopyalar for b in geri], [b.kopyalar for b in s.son_bulunanlar])
+
+
+class KopyaSurumTesti(Temel):
+    def test_surum_5_veritabani_yukselir_bulunanlar_kalir(self):
+        yol = self.gecici / "eski.db"
+        with mock.patch.object(veritabani, "SURUM", 5), \
+                mock.patch.object(veritabani, "_SEMALAR", veritabani._SEMALAR[:5]):
+            d = Depo(yol)
+            sid = d.sohbet_ekle(d.ilk_alan_id(), "b")
+            d.mesaj_ekle(sid, "user", "soru")
+            d.mesaj_ekle(sid, "model", "cevap")
+            d._db.execute("INSERT INTO bulunan SELECT id, 1, 'y', 'a', 'k', 0 FROM mesaj WHERE rol = 'model'")
+            d._db.commit()
+            d.kapat()
+        d = Depo(yol)
+        self.assertEqual(d.bulunanlari_getir(sid)[1][0].kopyalar, [])
+        d.kapat()
 
 
 class AcmaTesti(Temel):

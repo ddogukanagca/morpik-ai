@@ -78,7 +78,7 @@ class PdfTesti(unittest.TestCase):
         yol.write_bytes(pdf_uret(["", ""]))
         with self.assertRaises(DosyaHatasi) as c:
             dosya_okuyucu.dosyayi_oku(yol)
-        self.assertIn("metin yok", str(c.exception))
+        self.assertIn("okunabilir yazı", str(c.exception))
 
     def test_bozuk_pdf_cokmez(self):
         yol = self.klasor / "bozuk.pdf"

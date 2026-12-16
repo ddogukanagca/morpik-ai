@@ -5,8 +5,11 @@ from pathlib import Path
 
 def kaydet(dosya, x, y):
     dosya = Path(dosya)
-    dosya.parent.mkdir(parents=True, exist_ok=True)
-    dosya.write_text(json.dumps({"x": int(x), "y": int(y)}), encoding="utf-8")
+    try:
+        dosya.parent.mkdir(parents=True, exist_ok=True)
+        dosya.write_text(json.dumps({"x": int(x), "y": int(y)}), encoding="utf-8")
+    except OSError:
+        pass             # kilitli/yazılamayan dosya: maskotun yeri yalnız bu sefer hatırlanmaz
 
 
 def oku(dosya):

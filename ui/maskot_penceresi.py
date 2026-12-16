@@ -4,14 +4,15 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QMenu, QWidget
 
 import ayarlar
-from core import cubuk, konum_kaydi, piksel_resim
+from core import konum_kaydi, piksel_resim
 
 
 class MaskotPenceresi(QWidget):
     # Sinyal = "bir şey oldu" haberi. Faz 3'te sohbet penceresi bunu dinleyecek.
     sohbet_istendi = Signal()
-    detay_istendi = Signal()    # çubuğa tıklandı: token ayrıntıları açılsın
     kapat_istendi = Signal()
+    gizlendi = Signal()
+    tasindi = Signal()          # yeni yerine bırakıldı: açık balon peşinden gelsin
 
     def __init__(self):
         super().__init__()
@@ -26,11 +27,7 @@ class MaskotPenceresi(QWidget):
 
         self._olcek = ayarlar.MASKOT_OLCEK
         gen, yuk, self._kareler = piksel_resim.svg_oku(ayarlar.MASKOT_SVG)
-        self._resim_genisligi = gen * self._olcek   # çubuk bunun sağında durur
-        # Pencere, maskot + elindeki çubuk için biraz daha geniştir.
-        self.setFixedSize((gen + ayarlar.CUBUK_GENISLIK_BIRIM) * self._olcek, yuk * self._olcek)
-        self._cubuk_rengi = cubuk.cubuk_rengi(0)
-        self._basilan_x = 0
+        self.setFixedSize(gen * self._olcek, yuk * self._olcek)
 
         self._basilan_nokta = None   # fareye basıldığı an ekrandaki yer
         self._pencere_baslangic = None
@@ -40,6 +37,10 @@ class MaskotPenceresi(QWidget):
 
         self._konumu_yukle()
 
+    def hideEvent(self, olay):
+        self.gizlendi.emit()
+        super().hideEvent(olay)
+
     # ---------- Çizim ----------
     def paintEvent(self, olay):
         boyaci = QPainter(self)
@@ -47,29 +48,12 @@ class MaskotPenceresi(QWidget):
         o = self._olcek
         for x, y, w, h, renk in self._kareler:
             boyaci.fillRect(QRect(x * o, y * o, w * o, h * o), QColor(renk))
-        self._cubugu_ciz(boyaci, o)
-
-    def _cubugu_ciz(self, boyaci, o):
-        """Maskotun sağ elinin yanında küçük, düz renkli dikey çubuk.
-        Morpik'in kendi pikselleri değişmez; çubuk yalnızca renk değiştirir."""
-        sol = self._resim_genisligi // o          # çubuğun başladığı birim (maskot 16 birim)
-        genislik, yukseklik = ayarlar.CUBUK_GENISLIK_BIRIM, ayarlar.CUBUK_YUKSEKLIK_BIRIM
-        ust = 4                                   # eli hizasında (el 7-9. satırlarda)
-        boyaci.fillRect(QRect(sol * o, ust * o, genislik * o, yukseklik * o), QColor("#2A1240"))  # çerçeve
-        boyaci.fillRect(QRect((sol + 1) * o, (ust + 1) * o, (genislik - 2) * o, (yukseklik - 2) * o),
-                        QColor(self._cubuk_rengi))
-
-    def cubuk_oranini_ayarla(self, oran):
-        """Token çubuğunun rengini kullanım oranına (0-1) göre günceller."""
-        self._cubuk_rengi = cubuk.cubuk_rengi(oran)
-        self.update()
 
     # ---------- Fare: tık mı, sürükleme mi? ----------
     def mousePressEvent(self, olay):
         if olay.button() == Qt.LeftButton:
             self._basilan_nokta = olay.globalPosition().toPoint()
             self._pencere_baslangic = self.pos()
-            self._basilan_x = olay.position().x()
             self._surukleniyor = False
 
     def mouseMoveEvent(self, olay):
@@ -79,6 +63,7 @@ class MaskotPenceresi(QWidget):
         # Birkaç pikselden az kıpırdadıysa bu hâlâ "tık" sayılır (el titremesi).
         if not self._surukleniyor and fark.manhattanLength() >= ayarlar.SURUKLEME_ESIGI:
             self._surukleniyor = True
+            self.raise_()      # taşırken balonun arkasında kalmasın
         if self._surukleniyor:
             hedef = self._pencere_baslangic + fark
             # Fare nereye giderse gitsin maskot ekranın içinde kalır.
@@ -93,8 +78,7 @@ class MaskotPenceresi(QWidget):
             return
         if self._surukleniyor:
             self._konumu_kaydet()
-        elif self._basilan_x >= self._resim_genisligi:
-            self.detay_istendi.emit()      # çubuğa tıklandı
+            self.tasindi.emit()
         else:
             self.sohbet_istendi.emit()     # balon maskotun zıplamadan ÖNCEKİ yerine göre açılsın
             self._ziplama()
@@ -175,3 +159,4 @@ class MaskotPenceresi(QWidget):
         x, y = self._varsayilan_konum()
         self.move(x, y)
         self._konumu_kaydet()
+        self.tasindi.emit()

@@ -5,11 +5,12 @@ import re
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QTextDocument
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
 import ayarlar
 
 _UZUN_PARCA = re.compile(r"\S{18,}")   # boşluksuz uzun ad/yol: balona sığması için bölünebilir olmalı
+_ATIF = re.compile(r"(?<![\w\])])\[\d+(?:\s*[,–-]\s*\d+)*\]")    # [1], [1, 2]; "x[0]" değil
 _BOLME_YERI = re.compile(r"(?<=[_\-./\\])|(?<=[^_\-./\\]{14})(?=[^_\-./\\])")
 
 
@@ -18,18 +19,31 @@ def _bolunebilir(metin):
     return _UZUN_PARCA.sub(lambda m: "​".join(p for p in _BOLME_YERI.split(m.group()) if p), metin)
 
 
+def _bicimle(metin):
+    """Modelin kullandığı basit işaretleri gösterime çevirir: **kalın**, başlık ve madde işaretleri.
+    Metin önce güvenli hale getirilir (dosyadaki/cevaptaki HTML çalışmaz)."""
+    guvenli = html.escape(_bolunebilir(metin))
+    guvenli = re.sub(r"(?m)^#{1,6} +(.+)$", r"<b>\1</b>", guvenli)
+    guvenli = re.sub(r"(?m)^([ \t]*)[*\-] +", r"\1• ", guvenli)
+    guvenli = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<b>\1</b>", guvenli)
+    guvenli = re.sub(r"`([^`\n]+)`", r"<b>\1</b>", guvenli)      # `komut` -> komut (kalın)
+    # Kaynak numaraları ayrı renkte: cevabın yazısıyla karışmasın.
+    return _ATIF.sub(lambda m: f'<span style="color:{ayarlar.RENK_ATIF}"><b>{m.group()}</b></span>', guvenli)
+
+
 class Balon(QFrame):
     """Tek bir konuşma balonu. İçine yazı ve tıklanabilir bağlantı eklenir."""
     baglanti = Signal(str)
     degisti = Signal()      # boyu değişti: konuşma alanı kaydırma boyunu yenilemeli
 
-    def __init__(self, benim):
+    def __init__(self, benim, ad=None):
         super().__init__()
         self.benim = benim
-        self._parcalar = []          # zengin metin (HTML) parçaları
+        self.ek = None               # balonun altındaki açılır dosya bölümü (Ek)
+        self._parcalar = []          # [(yazı, bağlantı adresi ya da None)]
         self._duz = []               # aynı içeriğin düz hali (testler ve denemeler için)
         self._en_fazla = 280
-        self.setObjectName("benim" if benim else "morpik")
+        self.setObjectName(ad or ("benim" if benim else "morpik"))
         self._etiket = QLabel()
         self._etiket.setTextFormat(Qt.RichText)
         self._etiket.setWordWrap(True)
@@ -43,15 +57,26 @@ class Balon(QFrame):
         if not metin:
             return
         self._duz.append(metin)
-        self._parcalar.append(html.escape(_bolunebilir(metin)))
+        if self._parcalar and self._parcalar[-1][1] is None:   # akan cevap: parçalar birleşsin ki
+            metin = self._parcalar.pop()[0] + metin            # ikiye bölünen ** işareti tanınsın
+        self._parcalar.append((metin, None))
         self._ciz()
 
     def baglanti_yaz(self, metin, adres):
         self._duz.append(metin)
-        renk = "#FFFFFF"             # mor balonun üstünde en okunaklı renk
-        self._parcalar.append(f'<a href="{html.escape(adres)}" style="color:{renk}">'
-                              f"{html.escape(_bolunebilir(metin))}</a>")
+        self._parcalar.append((metin, adres))
         self._ciz()
+
+    def _html(self):
+        renk = "#FFFFFF"             # mor balonun üstünde en okunaklı renk
+        sonuc = []
+        for metin, adres in self._parcalar:
+            if adres is not None:
+                sonuc.append(f'<a href="{html.escape(adres)}" style="color:{renk}">'
+                             f"{html.escape(_bolunebilir(metin))}</a>")
+            else:
+                sonuc.append(html.escape(_bolunebilir(metin)) if self.benim else _bicimle(metin))
+        return "".join(sonuc)
 
     def metin(self):
         return "".join(self._duz)
@@ -62,7 +87,7 @@ class Balon(QFrame):
             self._ciz()
 
     def _ciz(self):
-        govde = "".join(self._parcalar).strip("\n")
+        govde = self._html().strip("\n")
         zengin = f'<div style="white-space: pre-wrap">{govde}</div>'
         self._etiket.setText(zengin)
         # Balon yazısı kadar geniş olsun; uzunsa sınırda satır atlasın.
@@ -77,6 +102,39 @@ class Balon(QFrame):
         self._etiket.setMinimumHeight(self._etiket.heightForWidth(genislik))
         self.layout().activate()
         self.degisti.emit()
+
+
+class Ek(QWidget):
+    """Balonun altındaki ok: basınca dosya listesi açılır, yine basınca kapanır (başta kapalı)."""
+    degisti = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._baslik = ""
+        self.dugme = QPushButton()
+        self.dugme.setObjectName("ok")
+        self.dugme.setCursor(Qt.PointingHandCursor)
+        self.dugme.clicked.connect(lambda: self.ac(not self.icerik.isVisibleTo(self)))
+        self.icerik = Balon(False, "ek")
+        self.icerik.hide()
+        duzen = QVBoxLayout(self)
+        duzen.setContentsMargins(0, 0, 0, 0)
+        duzen.setSpacing(3)
+        duzen.addWidget(self.dugme, 0, Qt.AlignLeft)
+        duzen.addWidget(self.icerik, 0, Qt.AlignLeft)
+
+    def baslik_yaz(self, baslik):
+        self._baslik = baslik
+        self._oku_ciz()
+
+    def ac(self, acik):
+        self.icerik.setVisible(acik)
+        self._oku_ciz()
+        self.degisti.emit()
+
+    def _oku_ciz(self):
+        ok = "▴" if self.icerik.isVisibleTo(self) else "▾"
+        self.dugme.setText(f"{ok}  {self._baslik}")
 
 
 class Yazisma(QScrollArea):
@@ -97,16 +155,22 @@ class Yazisma(QScrollArea):
         self.setWidget(self._ic)
         # Yeni yazı geldikçe en alta kay.
         cubuk = self.verticalScrollBar()
-        cubuk.rangeChanged.connect(lambda _, en_alt: cubuk.setValue(en_alt))
+        self._altta = True
+        cubuk.valueChanged.connect(lambda v: setattr(self, "_altta", v >= cubuk.maximum() - 4))
+        cubuk.rangeChanged.connect(lambda _, en_alt: self._altta and cubuk.setValue(en_alt))
 
     def balon_ekle(self, benim, metin=""):
+        self._altta = True                          # yeni mesaj gelince yine en alta
         balon = Balon(benim)
         balon.baglanti.connect(self.baglanti)
         balon.degisti.connect(self._boyu_yenile)
         satir = QHBoxLayout()
         if benim:
             satir.addStretch(1)
-        satir.addWidget(balon)
+        sutun = QVBoxLayout()            # balon ve (varsa) altındaki açılır bölüm
+        sutun.setSpacing(3)
+        sutun.addWidget(balon, 0, Qt.AlignRight if benim else Qt.AlignLeft)
+        satir.addLayout(sutun)
         if not benim:
             satir.addStretch(1)
         self._duzen.addLayout(satir)
@@ -114,6 +178,24 @@ class Yazisma(QScrollArea):
         balon.genislik_siniri(self._balon_siniri())
         balon.yaz(metin)
         return balon
+
+    def ek_ekle(self, balon, baslik):
+        """Balonun altına açılır bölüm koyar; döndürdüğü Balon'a dosya satırları yazılır."""
+        ek = Ek()
+        ek.baslik_yaz(baslik)
+        ek.icerik.baglanti.connect(self.baglanti)
+        ek.icerik.degisti.connect(self._boyu_yenile)
+        ek.dugme.pressed.connect(lambda: setattr(self, "_altta", False))
+        ek.degisti.connect(self._boyu_yenile)
+        for satir in (self._duzen.itemAt(i).layout() for i in range(1, self._duzen.count())):
+            sutun = next((satir.itemAt(j).layout() for j in range(satir.count()) if satir.itemAt(j).layout()), None)
+            if sutun is not None and sutun.indexOf(balon) >= 0:
+                sutun.addWidget(ek, 0, Qt.AlignLeft)
+        balon.ek = ek.icerik
+        balon.ek_kutusu = ek
+        ek.icerik.genislik_siniri(self._balon_siniri())
+        self._boyu_yenile()
+        return ek.icerik
 
     def _boyu_yenile(self):
         """Qt, büyüyen balonu kaydırma alanına her zaman bildirmiyor (alt satırlar kırpılıyordu);
@@ -124,18 +206,22 @@ class Yazisma(QScrollArea):
 
     def temizle(self):
         while self._duzen.count() > 1:           # 0. öğe esneme boşluğu
-            satir = self._duzen.takeAt(1).layout()
-            while satir.count():
-                parca = satir.takeAt(0).widget()
-                if parca:
-                    parca.hide()
-                    parca.deleteLater()
-            satir.deleteLater()
+            self._bosalt(self._duzen.takeAt(1).layout())
         self.balonlar = []
         self._ic.setMinimumHeight(0)
 
+    def _bosalt(self, duzen):
+        while duzen.count():
+            oge = duzen.takeAt(0)
+            if oge.widget():
+                oge.widget().hide()
+                oge.widget().deleteLater()
+            elif oge.layout():
+                self._bosalt(oge.layout())
+        duzen.deleteLater()
+
     def metin(self):
-        return "\n".join(b.metin() for b in self.balonlar)
+        return "\n".join(b.metin() + (("\n" + b.ek.metin()) if b.ek else "") for b in self.balonlar)
 
     def _balon_siniri(self):
         return max(160, int(self.viewport().width() * ayarlar.BALON_EN_FAZLA_ORAN) - 20)
@@ -144,3 +230,5 @@ class Yazisma(QScrollArea):
         super().resizeEvent(olay)
         for balon in self.balonlar:
             balon.genislik_siniri(self._balon_siniri())
+            if balon.ek:
+                balon.ek.genislik_siniri(self._balon_siniri())

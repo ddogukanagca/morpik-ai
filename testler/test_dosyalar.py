@@ -95,7 +95,7 @@ class OkuyucuTesti(unittest.TestCase):
 
     def test_desteklenmeyen_tur(self):
         with self.assertRaises(DosyaHatasi) as c:
-            dosya_okuyucu.dosyayi_oku(self.yaz("resim.png", b"\x89PNG"))
+            dosya_okuyucu.dosyayi_oku(self.yaz("video.mp4", b"\x00"))
         self.assertIn("desteklenmiyor", str(c.exception))
 
     def test_bos_dosya(self):

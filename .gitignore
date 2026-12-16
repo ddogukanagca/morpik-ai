@@ -1,4 +1,4 @@
-# Gizli anahtarlar: ASLA GitHub'a gitmez (eski .env dosyası bilgisayarda kalmış olabilir)
+# Gizli anahtarlar: ASLA GitHub'a gitmez
 .env
 
 # Python'un otomatik ürettiği dosyalar
@@ -8,6 +8,7 @@ __pycache__/
 
 # Kullanıcının kişisel verisi (sohbetler, eklenen dosyalar, veritabanı)
 veri/*
+*.kilit
 !veri/.gitkeep
 
 # Editör
