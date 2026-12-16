@@ -36,6 +36,7 @@ class MaskotPenceresi(QWidget):
         self._pencere_baslangic = None
         self._surukleniyor = False
         self._ustte = True
+        self._zipliyor = False
 
         self._konumu_yukle()
 
@@ -95,16 +96,25 @@ class MaskotPenceresi(QWidget):
         elif self._basilan_x >= self._resim_genisligi:
             self.detay_istendi.emit()      # çubuğa tıklandı
         else:
+            self.sohbet_istendi.emit()     # balon maskotun zıplamadan ÖNCEKİ yerine göre açılsın
             self._ziplama()
-            self.sohbet_istendi.emit()
         self._basilan_nokta = None
         self._surukleniyor = False
 
     def _ziplama(self):
         """Tıkın algılandığını göstermek için maskot küçük bir zıplama yapar."""
+        if self._zipliyor:     # art arda tıkta maskot her seferinde yukarı tırmanmasın
+            return
+        self._zipliyor = True
         ilk = self.pos()
         self.move(ilk + QPoint(0, -self._olcek * 2))
-        QTimer.singleShot(90, lambda: self.move(ilk))
+        havada = self.pos()
+        QTimer.singleShot(90, self, lambda: self._ziplamadan_don(ilk, havada))
+
+    def _ziplamadan_don(self, ilk, havada):
+        self._zipliyor = False
+        if self.pos() == havada:   # bu arada taşındıysa ya da konum sıfırlandıysa geri çekme
+            self.move(ilk)
 
     # ---------- Sağ tık menüsü ----------
     def contextMenuEvent(self, olay):
@@ -118,6 +128,8 @@ class MaskotPenceresi(QWidget):
         ustte.setCheckable(True)
         ustte.setChecked(self._ustte)
         ustte.toggled.connect(self.ustte_ayarla)
+        # Tepsi menüsü bir kez kurulur; açılırken işareti güncel duruma getir.
+        menu.aboutToShow.connect(lambda: ustte.setChecked(self._ustte))
         menu.addAction("Gizle (Sistem Tepsisine Al)", self.hide)
         menu.addAction("Konumu Sıfırla", self.konumu_sifirla)
         menu.addSeparator()
@@ -125,9 +137,13 @@ class MaskotPenceresi(QWidget):
         return menu
 
     def ustte_ayarla(self, acik):
+        if acik == self._ustte:
+            return
         self._ustte = acik
+        gorunuyordu = self.isVisible()
         self.setWindowFlag(Qt.WindowStaysOnTopHint, acik)
-        self.show()  # bayrak değişince pencerenin yeniden gösterilmesi gerekir
+        if gorunuyordu:      # gizli maskot kendiliğinden ortaya çıkmasın
+            self.show()  # bayrak değişince pencerenin yeniden gösterilmesi gerekir
 
     # ---------- Konum ----------
     def ekran_alani(self, ekran=None):

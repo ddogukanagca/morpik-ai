@@ -1,5 +1,6 @@
 """Tüm ayarlar tek yerde. Başka dosyalar sayıyı/adı kendi içine gömmez, buradan alır."""
 import os
+import re
 from pathlib import Path
 
 KLASOR = Path(__file__).resolve().parent
@@ -51,6 +52,8 @@ GOMME_TOPLU = 50                        # tek istekte en fazla kaç kesit gömü
 PARCA_BOYUTU = 800                      # bir parçanın yaklaşık karakter sayısı
 PARCA_UST_USTE_SATIR = 2                # ardışık parçalar bu kadar satır ortak taşır (bağlam kopmasın)
 MAKS_DOSYA_MB = 20                      # bundan büyük dosya reddedilir
+MAKS_ACIK_MB = 200                      # Word dosyası (sıkıştırılmış) açılınca bundan büyükse reddedilir
+MAKS_METIN_KARAKTER = 5_000_000         # bir dosyadan bundan fazla yazı çıkarsa reddedilir
 METIN_UZANTILARI = {".txt", ".md"}
 KOD_UZANTILARI = {".py", ".js", ".ts", ".c", ".h", ".cpp", ".java", ".cs", ".html", ".css", ".sql",
                   ".json", ".sh", ".go", ".rs", ".php", ".kt", ".yml", ".yaml"}
@@ -76,11 +79,17 @@ def env_oku(ad, dosya=None):
     dosya = Path(dosya) if dosya else KLASOR / ".env"
     if not dosya.exists():
         return None
-    for satir in dosya.read_text(encoding="utf-8").splitlines():
+    ham = dosya.read_bytes()
+    # Not Defteri dosya başına görünmez bir işaret (BOM) koyabilir; PowerShell 5 ise UTF-16 yazar.
+    kodlama = "utf-16" if ham.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    for satir in ham.decode(kodlama, errors="replace").splitlines():
         satir = satir.strip()
         if not satir or satir.startswith("#") or "=" not in satir:
             continue
         anahtar, deger = satir.split("=", 1)
         if anahtar.strip() == ad:
-            return deger.strip().strip('"').strip("'")
+            deger = deger.strip()
+            if deger[:1] in ("'", '"'):
+                return deger[1:].split(deger[0])[0]      # tırnak içindeki kısım
+            return re.split(r"(?:^|\s)#", deger)[0].strip()   # satır sonundaki "# not" değere girmez
     return None

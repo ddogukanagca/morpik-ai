@@ -1,9 +1,11 @@
 """Sohbet balonu: mesaj yazılan, cevabın parça parça aktığı koyu pencere.
 Solda açılıp kapanan bir geçmiş paneli vardır (çalışma alanları ve eski sohbetler)."""
+import sqlite3
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt, Signal
-from PySide6.QtGui import QTextCursor
+from PySide6.QtGui import QGuiApplication, QTextCursor
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPushButton, QTextEdit, QVBoxLayout, QWidget)
 
@@ -27,8 +29,16 @@ class CevapIsi(QThread):
         self._metin = metin
 
     def run(self):
-        for parca in self._sohbet.gonder(self._metin):
-            self.parca_geldi.emit(parca)
+        akis = self._sohbet.gonder(self._metin)
+        try:
+            for parca in akis:
+                if self.isInterruptionRequested():   # uygulama kapanıyor
+                    break
+                self.parca_geldi.emit(parca)
+        except Exception as e:  # beklenmedik bir şey olsa da sessizce kaybolmasın
+            self.parca_geldi.emit(f"\n[Beklenmedik hata: {type(e).__name__}]")
+        finally:
+            akis.close()
 
 
 class DosyaIsi(QThread):
@@ -41,6 +51,8 @@ class DosyaIsi(QThread):
 
     def run(self):
         for yol in self._yollar:
+            if self.isInterruptionRequested():
+                return
             try:
                 s = dosya_ekleme.dosya_ekle(self._depo, self._alan_id, yol)
                 self.sonuc_geldi.emit(dosya_ekleme.mesaj(s))
@@ -83,6 +95,8 @@ class SohbetBalonu(QWidget):
         self._sohbet = sohbet
         self._is = None
         self._panel_acik = False
+        self._panel_kaymasi = 0      # panel açılınca balon sola ne kadar kaydı
+        self._dosya_mesajlari = []
 
         # ---------- Sağ taraf: yazışma ----------
         self._panel_dugmesi = QPushButton(ikon("history"), "")
@@ -92,6 +106,7 @@ class SohbetBalonu(QWidget):
         self._gecmis = QTextEdit()
         self._gecmis.setReadOnly(True)
         self._durum = QLabel("")
+        self._durum.setWordWrap(True)
         self._giris = QLineEdit()
         self._giris.setPlaceholderText("Morpik'e bir şey yaz…")
         self._giris.returnPressed.connect(self._gonder)
@@ -172,6 +187,8 @@ class SohbetBalonu(QWidget):
         x = max(sol, min(x, sol + gen - self.width()))
         y = max(ust, min(y, ust + yuk - self.height()))
         self.move(x, y)
+        if self._panel_acik:     # yeni yerde açıldı: kapanınca sağ kenar yine sabit kalsın
+            self._panel_kaymasi = self.width() - self._kapali_genislik
         self.show()
         self.activateWindow()
         self._giris.setFocus()
@@ -191,17 +208,18 @@ class SohbetBalonu(QWidget):
             self._panel.show()
             self._alanlari_yukle()
             self._liste_yenile()
+            eski_x = self.x()
             self.resize(self._kapali_genislik + PANEL_GENISLIGI + 12, self.height())
-            self.move(self.x() - (self.width() - self._kapali_genislik), self.y())  # sağ kenar sabit
+            self.move(eski_x - (self.width() - self._kapali_genislik), self.y())  # sağ kenar sabit
             self._ekrana_sigdir()
+            self._panel_kaymasi = eski_x - self.x()   # ekran kenarında daha az kaymış olabilir
         else:
             self._panel.hide()
-            fark = self.width() - self._kapali_genislik
             self.resize(self._kapali_genislik, self.height())
-            self.move(self.x() + fark, self.y())
+            self.move(self.x() + self._panel_kaymasi, self.y())
 
     def _ekrana_sigdir(self):
-        ekran = self.screen().availableGeometry()
+        ekran = (self.screen() or QGuiApplication.primaryScreen()).availableGeometry()
         x = max(ekran.left(), min(self.x(), ekran.right() - self.width() + 1))
         self.move(x, self.y())
 
@@ -234,6 +252,11 @@ class SohbetBalonu(QWidget):
     def _mesgul(self):
         return bool(self._is and self._is.isRunning())
 
+    def _gecmisi_kilitle(self, kilitli):
+        """Cevap gelirken çalışma alanı ve sohbet değiştirilemez (düğmeler soluk görünür)."""
+        for w in (self._alan_secici, self._alan_ekle_dugmesi, self._yeni_dugmesi, self._liste):
+            w.setEnabled(not kilitli)
+
     def _alan_degisti(self, _):
         if self._mesgul():
             return
@@ -242,6 +265,8 @@ class SohbetBalonu(QWidget):
         self._liste_yenile()
 
     def _alan_ekle(self):
+        if self._mesgul():
+            return
         # Balon "her zaman üstte" olduğu için normal bir pencere onun ARKASINDA açılıp kalıyordu
         # (ve kapanana kadar hiçbir şeye basılamıyordu). Pencereyi de "üstte" yapıyoruz.
         pencere = QInputDialog(self)
@@ -252,11 +277,15 @@ class SohbetBalonu(QWidget):
         pencere.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         tamam = pencere.exec()
         ad = pencere.textValue()
-        if tamam and ad.strip():
+        pencere.deleteLater()
+        if tamam and ad.strip() and not self._mesgul():
             try:
                 yeni = self._depo.alan_ekle(ad)
-            except Exception:
+            except sqlite3.IntegrityError:
                 self._durum.setText("Bu adda bir alan zaten var.")
+                return
+            except sqlite3.Error:
+                self._durum.setText("Alan kaydedilemedi.")
                 return
             self._sohbet.yeni_sohbet(yeni)
             self._gecmis.clear()
@@ -284,11 +313,12 @@ class SohbetBalonu(QWidget):
         if not oge or self._mesgul():
             return
         menu = QMenu(self)
-        menu.addAction(ikon("delete"), "Sohbeti sil", lambda: self._sohbet_sil(oge))
+        sohbet_id = oge.data(Qt.UserRole)   # menü açıkken liste yenilenirse `oge` yok olur
+        menu.addAction(ikon("delete"), "Sohbeti sil", lambda: self._sohbet_sil(sohbet_id))
         menu.exec(self._liste.mapToGlobal(nokta))
+        menu.deleteLater()
 
-    def _sohbet_sil(self, oge):
-        sohbet_id = oge.data(Qt.UserRole)
+    def _sohbet_sil(self, sohbet_id):
         self._depo.sohbet_sil(sohbet_id)
         if sohbet_id == self._sohbet.sohbet_id:   # açık olanı sildiysek boş sohbete geç
             self._sohbet.yeni_sohbet()
@@ -303,8 +333,12 @@ class SohbetBalonu(QWidget):
             self._dosyalari_ekle(yollar)
 
     def _dosyalari_ekle(self, yollar):
-        if self._depo is None or (self._dosya_isi and self._dosya_isi.isRunning()):
+        if self._depo is None:
             return
+        if self._dosya_isi and self._dosya_isi.isRunning():
+            self._durum.setText("Önceki dosyalar okunuyor; bitince tekrar ekle.")
+            return
+        self._dosya_mesajlari = []
         self._durum.setText("Dosya okunuyor…")
         self._dosya_isi = DosyaIsi(self._depo, self._sohbet.alan_id, yollar)
         self._dosya_isi.sonuc_geldi.connect(self._dosya_sonucu)
@@ -312,18 +346,21 @@ class SohbetBalonu(QWidget):
         self._dosya_isi.start()
 
     def _dosya_sonucu(self, mesaj):
-        self._durum.setText(mesaj)
+        self._dosya_mesajlari.append(mesaj)
+        self._durum.setText("\n".join(self._dosya_mesajlari))
 
     def _dosya_menusu(self, nokta):
         oge = self._dosya_listesi.itemAt(nokta)
         if not oge:
             return
         menu = QMenu(self)
-        menu.addAction(ikon("delete"), "Dosyayı kaldır", lambda: self._dosya_sil(oge))
+        dosya_id = oge.data(Qt.UserRole)    # dosya okunurken liste yenilenebilir
+        menu.addAction(ikon("delete"), "Dosyayı kaldır", lambda: self._dosya_sil(dosya_id))
         menu.exec(self._dosya_listesi.mapToGlobal(nokta))
+        menu.deleteLater()
 
-    def _dosya_sil(self, oge):
-        self._depo.dosya_sil(oge.data(Qt.UserRole))
+    def _dosya_sil(self, dosya_id):
+        self._depo.dosya_sil(dosya_id)
         self._dosya_listesini_yenile()
 
     def dragEnterEvent(self, olay):
@@ -352,6 +389,7 @@ class SohbetBalonu(QWidget):
         self._yaz(f"\nSen: {metin}\nMorpik: ")
         self._giris.setEnabled(False)
         self._buton.setEnabled(False)
+        self._gecmisi_kilitle(True)
         self._durum.setText("Morpik düşünüyor…")
         self._is = CevapIsi(self._sohbet, metin)
         self._is.parca_geldi.connect(self._parca_geldi)
@@ -365,12 +403,22 @@ class SohbetBalonu(QWidget):
     def _bitti(self):
         self._yaz("\n")
         self._durum.setText("")
+        self._gecmisi_kilitle(False)
         self._giris.setEnabled(True)
         self._buton.setEnabled(True)
         self._giris.setFocus()
         if self._panel_acik:
             self._liste_yenile()   # yeni açılan sohbet listede görünsün
         self.cevap_bitti.emit()
+
+    def kapanis(self, bekleme_ms=3000):
+        """Uygulama kapanırken arka plan işlerine "dur" der ve kısa süre bekler.
+        Hepsi durduysa True; biri hâlâ (ör. Google'dan yanıt beklerken) çalışıyorsa False."""
+        isler = [i for i in (self._is, self._dosya_isi) if i and i.isRunning()]
+        for i in isler:
+            i.requestInterruption()
+        son = time.monotonic() + bekleme_ms / 1000
+        return all([i.wait(max(0, int((son - time.monotonic()) * 1000))) for i in isler])
 
     def hideEvent(self, olay):
         self.kapandi.emit()

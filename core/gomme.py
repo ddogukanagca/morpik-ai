@@ -20,6 +20,7 @@ class GommeSaglayici:
     """Her gömme sağlayıcısının uyması gereken sözleşme (sohbet sağlayıcısındaki gibi)."""
     ad = "taslak"
     model = ""
+    boyut = None      # vektör uzunluğu; None = denetlenmez
 
     def gom(self, metinler, gorev="belge"):
         """metinler listesi -> vektör listesi (aynı sırada).
@@ -36,7 +37,7 @@ def normallestir(vektor):
 
 def nokta_carpimi(a, b):
     """İki normalleştirilmiş vektörün nokta çarpımı = kosinüs benzerliği (-1 ile 1; 1 = aynı yön)."""
-    return sum(x * y for x, y in zip(a, b))
+    return sum(x * y for x, y in zip(a, b, strict=True))   # boyutlar farklıysa sessizce kırpma
 
 
 def baytlara(vektor):

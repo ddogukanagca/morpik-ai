@@ -29,59 +29,79 @@ def etiket(k):
     return f"{k.kaynak} · {konum}"
 
 
+def _uzun_satiri_bol(satir, hedef):
+    """Tek satırlık dev metni ~hedef karakterlik parçalara böler. Mümkünse boşluktan keser ve
+    komşu parçalar biraz örtüşür: sınırdaki kelime aramada kaybolmasın."""
+    ortak = hedef // 8
+    parcalar, b = [], 0
+    while True:
+        son = min(b + hedef, len(satir))
+        if son < len(satir):
+            bosluk = satir.rfind(" ", b + hedef // 2, son)
+            if bosluk != -1:
+                son = bosluk
+        if satir[b:son].strip():
+            parcalar.append(satir[b:son].strip())
+        if son >= len(satir):
+            return parcalar
+        geri = son - ortak
+        bosluk = satir.find(" ", geri, son)
+        if bosluk != -1:
+            b = bosluk + 1
+        elif satir[son] == " ":
+            b = son + 1       # örtüşme yerinde uzun bir adres/kelime var: onu ikiye bölme
+        else:
+            b = geri          # hiç boşluk yok (sıkıştırılmış kod): karakterden örtüşerek böl
+
+
 def satirlari_parcala(satirlar, hedef=None, ust_uste=None, ilk_no=1):
     """Satır listesini ~hedef karakterlik parçalara böler. Döndürür: [(metin, bas_no, bit_no)].
 
     - Boş satırda (paragraf/fonksiyon arası) kesmeyi tercih eder; çok uzarsa zorla keser.
     - Ardışık parçalar `ust_uste` satır ortak taşır: cümle iki parçanın arasında yarım kalmasın.
-    - Tek satır hedefin iki katından uzunsa (ör. sıkıştırılmış kod) karakterden bölünür;
+      (Ortak satırlar çok uzunsa taşınmaz; yoksa parçalar şişer.)
+    - Tek satır hedefin iki katından uzunsa (ör. sıkıştırılmış kod) boşluklardan bölünür;
       parçaların satır numarası o satırın numarasıdır.
+    - bas/bit, parçanın metnindeki ilk ve son satırın numarasıdır (baştaki/sondaki boşlar sayılmaz).
     """
     hedef = hedef or ayarlar.PARCA_BOYUTU
     ust_uste = ayarlar.PARCA_UST_USTE_SATIR if ust_uste is None else ust_uste
 
-    # Çok uzun satırları önce parçala: (metin, satır_no, uzun_mu) üçlüleri
-    ogeler = []
-    for i, satir in enumerate(satirlar, start=ilk_no):
-        if len(satir) > hedef * 2:
-            for b in range(0, len(satir), hedef):
-                ogeler.append((satir[b:b + hedef], i, True))
-        else:
-            ogeler.append((satir, i, False))
-
     sonuc = []
     simdiki = []          # [(metin, no)]
     boyut = 0
+    yeni_var = False      # son kesimden beri yeni (boş olmayan) satır eklendi mi?
 
     def kapat():
-        metin = "\n".join(m for m, _ in simdiki).strip("\n")
-        if metin.strip():
-            sonuc.append((metin, simdiki[0][1], simdiki[-1][1]))
+        dolu = [j for j, (m, _) in enumerate(simdiki) if m.strip()]
+        dilim = simdiki[dolu[0]:dolu[-1] + 1]
+        sonuc.append(("\n".join(m for m, _ in dilim), dilim[0][1], dilim[-1][1]))
 
-    for metin, no, uzun in ogeler:
-        if uzun:
-            # Uzun satırın parçaları birleştirilmez: her biri kendi başına bir kesit olur.
-            if simdiki:
+    for no, metin in enumerate(satirlar, start=ilk_no):
+        if len(metin) > hedef * 2:
+            # Uzun satırın parçaları başka satırlarla birleştirilmez: her biri ayrı kesit olur.
+            if yeni_var:
                 kapat()
-                simdiki, boyut = [], 0
-            simdiki = [(metin, no)]
-            kapat()
-            simdiki, boyut = [], 0
+            sonuc.extend((p, no, no) for p in _uzun_satiri_bol(metin, hedef))
+            simdiki, boyut, yeni_var = [], 0, False
             continue
-        oge = (metin, no)
-        simdiki.append(oge)
+        if simdiki and boyut + len(metin) > hedef * 2:   # eklersek parça şişecek: önce kapat
+            if yeni_var:
+                kapat()
+            simdiki, boyut, yeni_var = [], 0, False
+        simdiki.append((metin, no))
         boyut += len(metin) + 1
-        bos_satir = not metin.strip()
-        if boyut >= hedef and (bos_satir or boyut >= hedef * 1.5):
-            kapat()
-            kuyruk = simdiki[-ust_uste:] if ust_uste else []
-            # Üst üste binen satırlar yalnızca boşluksa taşımanın anlamı yok
-            simdiki = kuyruk if any(m.strip() for m, _ in kuyruk) else []
+        yeni_var = yeni_var or bool(metin.strip())
+        if boyut >= hedef and (not metin.strip() or boyut >= hedef * 1.5):
+            if yeni_var:
+                kapat()
+            simdiki = simdiki[-ust_uste:] if ust_uste else []
+            if sum(len(m) + 1 for m, _ in simdiki) > hedef * 0.4:
+                simdiki = []
             boyut = sum(len(m) + 1 for m, _ in simdiki)
-    if simdiki and any(m.strip() for m, _ in simdiki):
-        # Son artık yalnızca bir önceki parçanın tekrarıysa ekleme
-        if not sonuc or simdiki[-1][1] > sonuc[-1][2]:
-            kapat()
+            yeni_var = False
+    if yeni_var:          # yalnızca bir önceki parçanın tekrarı kaldıysa ekleme
+        kapat()
     return sonuc
 
 

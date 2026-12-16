@@ -37,7 +37,9 @@ def main():
     a = p.parse_args()
 
     depo = Depo(a.veritabani or ayarlar.VERITABANI)
-    alan = a.alan or depo.ilk_alan_id()
+    alan = depo.ilk_alan_id() if a.alan is None else a.alan
+    if alan not in {al["id"] for al in depo.alanlari_listele()}:
+        p.error(f"{alan} numaralı alan yok (--alanlar ile listele)")
 
     if a.alanlar:
         for al in depo.alanlari_listele():

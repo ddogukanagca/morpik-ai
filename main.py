@@ -1,4 +1,6 @@
 """Başlangıç noktası: parçaları birbirine bağlar, iş yapmaz."""
+import os
+import sqlite3
 import sys
 from datetime import datetime
 
@@ -19,11 +21,13 @@ from ui.tepsi import tepsi_olustur
 
 
 def sohbeti_hazirla():
-    """Sağlayıcıyı kurar. Anahtar yoksa çökmez; balon hatayı gösterir."""
+    """Sağlayıcıyı kurar. Anahtar yoksa ya da veritabanı açılmazsa çökmez; balon hatayı gösterir."""
     try:
         return Sohbet(GeminiSaglayici(), depo=Depo(ayarlar.VERITABANI)), None
     except SaglayiciHatasi as e:
         return None, str(e)
+    except (sqlite3.Error, RuntimeError, OSError) as e:
+        return None, f"Veritabanı açılamadı: {e}"
 
 
 def main():
@@ -72,7 +76,17 @@ def main():
     cubuklari_yenile()   # önceki oturumlardan bugün harcanan token baştan görünsün
     maskot.show()
 
-    sys.exit(uygulama.exec())
+    kod = uygulama.exec()
+    tepsi.hide()
+    balon.hide()
+    maskot.hide()
+    if not balon.kapanis():
+        # Google'dan hâlâ yanıt bekleniyor. Çalışan bir iş parçacığı varken normal kapanış Qt'yi
+        # çökertir; süreci doğrudan bitiriyoruz (SQLite yarım yazmaya karşı kendini korur).
+        os._exit(kod)
+    if sohbet and sohbet.depo:
+        sohbet.depo.kapat()
+    sys.exit(kod)
 
 
 if __name__ == "__main__":

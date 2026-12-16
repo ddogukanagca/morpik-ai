@@ -4,6 +4,7 @@ Kelime araması (BM25) "aynı kelime geçiyor mu" diye bakar. Bu yüzden "Deadlo
 "DEADLOCK" aynı sayılmalı, "işlemler" ile "işlem" birbirine yakın olmalı. Bu dosya bunu yapar.
 """
 import re
+import unicodedata
 
 import ayarlar
 
@@ -17,6 +18,8 @@ DURAK_KELIMELER = {
 # Küçük harf -> büyük harf bitişik yerleri bulur: "dosyaEkle" -> "dosya Ekle"
 _DEVE_SIRTI = re.compile(r"(?<=[a-zçğıöşü0-9])(?=[A-ZÇĞİÖŞÜ])")
 _KELIME = re.compile(r"[^\W_]+")   # harf/rakam dizileri; alt çizgi ayırıcı sayılır (dosya_ekle -> dosya, ekle)
+# Kesme işaretiyle eklenen Türkçe ek: "Python'un" -> "Python", "TCP'nin" -> "TCP"
+_KESME_EKI = re.compile(r"(?<=[^\W_])['’][a-zçğıöşü]{1,6}(?![^\W_'’])")
 
 
 def turkce_kucuk(metin):
@@ -33,8 +36,20 @@ def kok(kelime, uzunluk=None):
     return kelime[:uzunluk]
 
 
+def _noktasiz_i_yok(kelime):
+    """Aramada 'ı' ile 'i' aynı sayılır. Yoksa Türkçe kuralı 'IndexError' ve 'API' gibi İngilizce
+    kelimeleri 'ındex', 'apı' yapar ve 'index', 'api' diye arayınca bulunamaz."""
+    return kelime.replace("ı", "i")
+
+
+_DURAK_ARAMA = {_noktasiz_i_yok(k) for k in DURAK_KELIMELER}
+
+
 def kelimelere_ayir(metin):
     """Metni kök kelimelerin listesine çevirir (tekrarlar korunur: BM25 sıklığı sayar)."""
+    metin = unicodedata.normalize("NFC", metin)  # PDF'ler 'İ'yi bazen iki parça halinde verir
     metin = _DEVE_SIRTI.sub(" ", metin)          # camelCase'i ayır (büyük harf kaybolmadan önce)
-    kelimeler = _KELIME.findall(turkce_kucuk(metin))
-    return [kok(k) for k in kelimeler if k not in DURAK_KELIMELER and len(k) > 1]
+    # Başka programların küçülttüğü "İ", "i" + ayrı bir nokta işareti olur; işaret kelimeyi bölmesin.
+    metin = _KESME_EKI.sub("", turkce_kucuk(metin).replace("i\u0307", "i"))
+    kelimeler = [_noktasiz_i_yok(k) for k in _KELIME.findall(metin)]
+    return [kok(k) for k in kelimeler if k not in _DURAK_ARAMA and len(k) > 1]

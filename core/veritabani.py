@@ -18,6 +18,49 @@ VARSAYILAN_ALAN = "Genel Sohbet"
 BASLIK_UZUNLUGU = 40
 
 
+# Her eleman bir sürüm adımıdır (1, 2, 3). Eski adımlar DEĞİŞTİRİLMEZ; yenilik sona eklenir.
+_SEMALAR = (
+    # 1: çalışma alanları ve sohbetler (Faz 4)
+    """
+                CREATE TABLE IF NOT EXISTS calisma_alani (
+                    id INTEGER PRIMARY KEY, ad TEXT NOT NULL UNIQUE, olusturma TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS sohbet (
+                    id INTEGER PRIMARY KEY,
+                    alan_id INTEGER NOT NULL REFERENCES calisma_alani(id) ON DELETE CASCADE,
+                    baslik TEXT NOT NULL, olusturma TEXT NOT NULL, guncelleme TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS mesaj (
+                    id INTEGER PRIMARY KEY,
+                    sohbet_id INTEGER NOT NULL REFERENCES sohbet(id) ON DELETE CASCADE,
+                    rol TEXT NOT NULL, metin TEXT NOT NULL, zaman TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS mesaj_sohbet ON mesaj(sohbet_id);
+                CREATE INDEX IF NOT EXISTS sohbet_alan ON sohbet(alan_id);
+                """,
+    # 2: dosyalar ve kesitleri (Faz 5)
+    """
+                CREATE TABLE IF NOT EXISTS dosya (
+                    id INTEGER PRIMARY KEY,
+                    alan_id INTEGER NOT NULL REFERENCES calisma_alani(id) ON DELETE CASCADE,
+                    ad TEXT NOT NULL, tur TEXT NOT NULL, boyut INTEGER NOT NULL,
+                    ozet TEXT NOT NULL, eklenme TEXT NOT NULL,
+                    UNIQUE (alan_id, ozet));
+                CREATE TABLE IF NOT EXISTS kesit (
+                    id INTEGER PRIMARY KEY,
+                    dosya_id INTEGER NOT NULL REFERENCES dosya(id) ON DELETE CASCADE,
+                    sira INTEGER NOT NULL, metin TEXT NOT NULL,
+                    sayfa INTEGER, bas INTEGER, bit INTEGER);
+                CREATE INDEX IF NOT EXISTS kesit_dosya ON kesit(dosya_id);
+                CREATE INDEX IF NOT EXISTS dosya_alan ON dosya(alan_id);
+                """,
+    # 3: anlam vektörleri; bir kez hesaplanıp saklanır (Faz 6)
+    """
+                CREATE TABLE IF NOT EXISTS gomme (
+                    kesit_id INTEGER NOT NULL REFERENCES kesit(id) ON DELETE CASCADE,
+                    model TEXT NOT NULL, vektor BLOB NOT NULL,
+                    PRIMARY KEY (kesit_id, model));
+                """,
+)
+
+
 def _kilitli(fonksiyon):
     """Aynı anda yalnız bir iş parçacığı veritabanına dokunsun (cevap kaydı arka planda yapılır)."""
     @wraps(fonksiyon)
@@ -41,7 +84,12 @@ class Depo:
         self._db = sqlite3.connect(str(yol), check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")  # alan silinince sohbetleri de silinsin
-        self._kur()
+        self._surum = 0        # dosyalar her değiştiğinde artar (arama önbelleği buna bakar)
+        try:
+            self._kur()
+        except Exception:
+            self._db.close()
+            raise
 
     @_kilitli
     def kapat(self):
@@ -50,54 +98,22 @@ class Depo:
     # ---------- Kurulum ----------
     def _kur(self):
         surum = self._db.execute("PRAGMA user_version").fetchone()[0]
-        if surum < 1:
-            self._db.executescript(
-                """
-                CREATE TABLE calisma_alani (
-                    id INTEGER PRIMARY KEY, ad TEXT NOT NULL UNIQUE, olusturma TEXT NOT NULL);
-                CREATE TABLE sohbet (
-                    id INTEGER PRIMARY KEY,
-                    alan_id INTEGER NOT NULL REFERENCES calisma_alani(id) ON DELETE CASCADE,
-                    baslik TEXT NOT NULL, olusturma TEXT NOT NULL, guncelleme TEXT NOT NULL);
-                CREATE TABLE mesaj (
-                    id INTEGER PRIMARY KEY,
-                    sohbet_id INTEGER NOT NULL REFERENCES sohbet(id) ON DELETE CASCADE,
-                    rol TEXT NOT NULL, metin TEXT NOT NULL, zaman TEXT NOT NULL);
-                CREATE INDEX mesaj_sohbet ON mesaj(sohbet_id);
-                CREATE INDEX sohbet_alan ON sohbet(alan_id);
-                """
-            )
-        if surum < 2:   # Faz 5: dosyalar ve kesitleri. Eski tablolara dokunulmaz.
-            self._db.executescript(
-                """
-                CREATE TABLE dosya (
-                    id INTEGER PRIMARY KEY,
-                    alan_id INTEGER NOT NULL REFERENCES calisma_alani(id) ON DELETE CASCADE,
-                    ad TEXT NOT NULL, tur TEXT NOT NULL, boyut INTEGER NOT NULL,
-                    ozet TEXT NOT NULL, eklenme TEXT NOT NULL,
-                    UNIQUE (alan_id, ozet));
-                CREATE TABLE kesit (
-                    id INTEGER PRIMARY KEY,
-                    dosya_id INTEGER NOT NULL REFERENCES dosya(id) ON DELETE CASCADE,
-                    sira INTEGER NOT NULL, metin TEXT NOT NULL,
-                    sayfa INTEGER, bas INTEGER, bit INTEGER);
-                CREATE INDEX kesit_dosya ON kesit(dosya_id);
-                CREATE INDEX dosya_alan ON dosya(alan_id);
-                """
-            )
-        if surum < 3:   # Faz 6: anlam vektörleri. Bir kez hesaplanıp saklanır (kota ve hız için).
-            self._db.executescript(
-                """
-                CREATE TABLE gomme (
-                    kesit_id INTEGER NOT NULL REFERENCES kesit(id) ON DELETE CASCADE,
-                    model TEXT NOT NULL, vektor BLOB NOT NULL,
-                    PRIMARY KEY (kesit_id, model));
-                """
-            )
-        self._db.execute(f"PRAGMA user_version = {SURUM}")
+        if surum > SURUM:
+            raise RuntimeError(
+                "Veritabanı Morpik'in daha yeni bir sürümüyle oluşturulmuş; uygulamayı güncelle.")
+        for no, sema in enumerate(_SEMALAR, start=1):
+            if surum < no:
+                self._yukselt(no, sema)
         if not self.alanlari_listele():
             self.alan_ekle(VARSAYILAN_ALAN)
-        self._db.commit()
+
+    def _yukselt(self, no, sema):
+        """Bir sürüm adımı ya bütünüyle uygulanır ya da hiç: yarıda kalırsa veritabanı bozulmaz."""
+        try:
+            self._db.executescript(f"BEGIN;\n{sema}\nPRAGMA user_version = {no};\nCOMMIT;")
+        except sqlite3.Error:
+            self._db.rollback()
+            raise
 
     # ---------- Çalışma alanları ----------
     @_kilitli
@@ -105,9 +121,9 @@ class Depo:
         ad = ad.strip()
         if not ad:
             raise ValueError("Çalışma alanı adı boş olamaz.")
-        imlec = self._db.execute(
-            "INSERT INTO calisma_alani (ad, olusturma) VALUES (?, ?)", (ad, _simdi()))
-        self._db.commit()
+        with self._db:
+            imlec = self._db.execute(
+                "INSERT INTO calisma_alani (ad, olusturma) VALUES (?, ?)", (ad, _simdi()))
         return imlec.lastrowid
 
     @_kilitli
@@ -123,18 +139,21 @@ class Depo:
         """Alanı ve içindeki tüm sohbetleri siler. Son kalan alan silinemez."""
         if len(self.alanlari_listele()) <= 1:
             raise ValueError("Son çalışma alanı silinemez.")
-        self._db.execute("DELETE FROM calisma_alani WHERE id = ?", (alan_id,))
-        self._db.commit()
+        with self._db:
+            self._db.execute("DELETE FROM calisma_alani WHERE id = ?", (alan_id,))
+        self._surum += 1
 
     # ---------- Sohbetler ----------
     @_kilitli
     def sohbet_ekle(self, alan_id, baslik="Yeni sohbet"):
+        with self._db:
+            return self._sohbet_satiri(alan_id, baslik)
+
+    def _sohbet_satiri(self, alan_id, baslik):
         simdi = _simdi()
-        imlec = self._db.execute(
+        return self._db.execute(
             "INSERT INTO sohbet (alan_id, baslik, olusturma, guncelleme) VALUES (?, ?, ?, ?)",
-            (alan_id, baslik, simdi, simdi))
-        self._db.commit()
-        return imlec.lastrowid
+            (alan_id, baslik, simdi, simdi)).lastrowid
 
     @_kilitli
     def sohbetleri_listele(self, alan_id):
@@ -144,23 +163,37 @@ class Depo:
 
     @_kilitli
     def baslik_guncelle(self, sohbet_id, baslik):
-        self._db.execute("UPDATE sohbet SET baslik = ? WHERE id = ?", (baslik.strip() or "Yeni sohbet", sohbet_id))
-        self._db.commit()
+        with self._db:
+            self._db.execute("UPDATE sohbet SET baslik = ? WHERE id = ?",
+                             (baslik.strip() or "Yeni sohbet", sohbet_id))
 
     @_kilitli
     def sohbet_sil(self, sohbet_id):
-        self._db.execute("DELETE FROM sohbet WHERE id = ?", (sohbet_id,))
-        self._db.commit()
+        with self._db:
+            self._db.execute("DELETE FROM sohbet WHERE id = ?", (sohbet_id,))
 
     # ---------- Mesajlar ----------
     @_kilitli
     def mesaj_ekle(self, sohbet_id, rol, metin):
+        with self._db:
+            self._mesaj_satiri(sohbet_id, rol, metin)
+
+    @_kilitli
+    def cift_kaydet(self, alan_id, sohbet_id, baslik, soru, cevap):
+        """Soru ve cevabı TEK işlemde yazar (sohbet_id None ise sohbeti de açar). Sohbet id'si döner."""
+        with self._db:
+            if sohbet_id is None:
+                sohbet_id = self._sohbet_satiri(alan_id, baslik)
+            self._mesaj_satiri(sohbet_id, "user", soru)
+            self._mesaj_satiri(sohbet_id, "model", cevap)
+        return sohbet_id
+
+    def _mesaj_satiri(self, sohbet_id, rol, metin):
         simdi = _simdi()
         self._db.execute(
             "INSERT INTO mesaj (sohbet_id, rol, metin, zaman) VALUES (?, ?, ?, ?)",
             (sohbet_id, rol, metin, simdi))
         self._db.execute("UPDATE sohbet SET guncelleme = ? WHERE id = ?", (simdi, sohbet_id))
-        self._db.commit()
 
     @_kilitli
     def mesajlari_getir(self, sohbet_id):
@@ -184,6 +217,7 @@ class Depo:
             self._db.executemany(
                 "INSERT INTO kesit (dosya_id, sira, metin, sayfa, bas, bit) VALUES (?, ?, ?, ?, ?, ?)",
                 [(dosya_id, k.sira, k.metin, k.sayfa, k.bas, k.bit) for k in kesitler])
+        self._surum += 1
         return dosya_id, True
 
     @_kilitli
@@ -195,25 +229,36 @@ class Depo:
 
     @_kilitli
     def dosya_sil(self, dosya_id):
-        self._db.execute("DELETE FROM dosya WHERE id = ?", (dosya_id,))
-        self._db.commit()
+        with self._db:
+            self._db.execute("DELETE FROM dosya WHERE id = ?", (dosya_id,))
+        self._surum += 1
 
     @_kilitli
-    def gommesiz_kesitler(self, alan_id, model):
-        """Bu modelle henüz vektörü çıkarılmamış kesitler: [(kesit_id, metin), ...]."""
+    def icerik_surumu(self):
+        """Dosyalar değiştiyse farklı bir değer döner. İkinci parça, BAŞKA bir programın
+        (ör. eval/ara.py) aynı veritabanına yazdığını da gösterir."""
+        return self._surum, self._db.execute("PRAGMA data_version").fetchone()[0]
+
+    @_kilitli
+    def gommesiz_kesitler(self, alan_id, model, boyut=None):
+        """Bu modelle (ve istenen boyutta) henüz vektörü çıkarılmamış kesitler: [(kesit_id, metin), ...].
+        boyut verilirse farklı uzunluktaki eski vektörler de "eksik" sayılır ve yeniden çıkarılır."""
         return [(s["id"], s["metin"]) for s in self._db.execute(
             "SELECT k.id, k.metin FROM kesit k JOIN dosya d ON d.id = k.dosya_id "
             "WHERE d.alan_id = ? AND NOT EXISTS "
-            "(SELECT 1 FROM gomme g WHERE g.kesit_id = k.id AND g.model = ?) ORDER BY k.id",
-            (alan_id, model))]
+            "(SELECT 1 FROM gomme g WHERE g.kesit_id = k.id AND g.model = ? "
+            "AND (? IS NULL OR length(g.vektor) = ? * 4)) ORDER BY k.id",
+            (alan_id, model, boyut, boyut))]
 
     @_kilitli
     def gomme_kaydet(self, model, ciftler):
         """ciftler: [(kesit_id, vektor_baytlari), ...]. Tek işlemde yazılır."""
         with self._db:
             self._db.executemany(
-                "INSERT OR REPLACE INTO gomme (kesit_id, model, vektor) VALUES (?, ?, ?)",
-                [(kid, model, bayt) for kid, bayt in ciftler])
+                # Gömme sürerken dosya silinmiş olabilir: artık olmayan kesit atlanır.
+                "INSERT OR REPLACE INTO gomme (kesit_id, model, vektor) "
+                "SELECT id, ?, ? FROM kesit WHERE id = ?",
+                [(model, bayt, kid) for kid, bayt in ciftler])
 
     @_kilitli
     def gommeleri_getir(self, alan_id, model):

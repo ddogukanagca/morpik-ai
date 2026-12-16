@@ -17,4 +17,4 @@ def birlestir(sirali_listeler, k=None):
     for liste in sirali_listeler:
         for sira, kimlik in enumerate(liste, start=1):
             skorlar[kimlik] = skorlar.get(kimlik, 0.0) + 1.0 / (k + sira)
-    return sorted(skorlar.items(), key=lambda x: (-x[1], str(x[0])))
+    return sorted(skorlar.items(), key=lambda x: (-x[1], x[0]))

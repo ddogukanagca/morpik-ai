@@ -49,4 +49,4 @@ class BM25:
     def en_iyi(self, sorgu_kelimeleri, adet):
         """En yüksek skorlu `adet` parça: [(belge_no, skor), ...] büyükten küçüğe."""
         sirali = sorted(self.skorla(sorgu_kelimeleri).items(), key=lambda x: (-x[1], x[0]))
-        return sirali[:adet]
+        return sirali[:max(0, adet)]

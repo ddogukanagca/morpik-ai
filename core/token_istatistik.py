@@ -5,7 +5,10 @@ BICIM = "%Y-%m-%d %H:%M:%S"
 
 
 def _zaman(kayit):
-    return datetime.strptime(kayit["zaman"], BICIM)
+    try:
+        return datetime.strptime(kayit["zaman"], BICIM)
+    except (ValueError, TypeError):
+        return datetime.min   # zamanı bozuk kayıt hiçbir güne sayılmaz
 
 
 def ozet(kayitlar, simdi, oturum_baslangici, butce):
@@ -15,10 +18,10 @@ def ozet(kayitlar, simdi, oturum_baslangici, butce):
     butce: günlük token bütçesi (TAHMİNİ; Google gerçek sınırı bildirmez).
     """
     def toplam(k):
-        return k["giris_token"] + k["cikis_token"]
+        return (k.get("giris_token") or 0) + (k.get("cikis_token") or 0)
 
     bugun = [k for k in kayitlar if _zaman(k).date() == simdi.date()]
-    oturum = [k for k in bugun if _zaman(k) >= oturum_baslangici]
+    oturum = [k for k in kayitlar if _zaman(k) >= oturum_baslangici]   # gece yarısını aşabilir
     basarili = [k for k in bugun if toplam(k) > 0]  # hatalı (0 token) çağrılar ortalamayı bozmasın
 
     bugun_toplam = sum(toplam(k) for k in bugun)
@@ -27,8 +30,8 @@ def ozet(kayitlar, simdi, oturum_baslangici, butce):
     son = kayitlar[-1] if kayitlar else None
 
     return {
-        "son_giris": son["giris_token"] if son else 0,
-        "son_cikis": son["cikis_token"] if son else 0,
+        "son_giris": (son.get("giris_token") or 0) if son else 0,
+        "son_cikis": (son.get("cikis_token") or 0) if son else 0,
         "oturum_toplam": sum(toplam(k) for k in oturum),
         "oturum_cagri": len(oturum),
         "bugun_toplam": bugun_toplam,

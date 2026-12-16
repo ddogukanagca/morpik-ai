@@ -16,9 +16,11 @@ def dosya_ekle(depo, alan_id, yol):
     """Dosyayı okur, kesitler ve kaydeder. Okunamazsa DosyaHatasi fırlatır."""
     yol = Path(yol)
     kesitler = dosya_okuyucu.dosyayi_oku(yol)
-    ozet = dosya_okuyucu.ozet_hesapla(yol)
-    tur = kesitler[0].tur
-    _, yeni = depo.dosya_ekle(alan_id, yol.name, tur, yol.stat().st_size, ozet, kesitler)
+    try:
+        ozet, boyut = dosya_okuyucu.ozet_hesapla(yol), yol.stat().st_size
+    except OSError as e:     # okuduktan hemen sonra silindi ya da kilitlendi
+        raise dosya_okuyucu.DosyaHatasi(f"{yol.name} açılamadı ({type(e).__name__}).")
+    _, yeni = depo.dosya_ekle(alan_id, yol.name, kesitler[0].tur, boyut, ozet, kesitler)
     return EklemeSonucu(yol.name, yeni, len(kesitler))
 
 

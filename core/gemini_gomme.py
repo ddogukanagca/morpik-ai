@@ -15,6 +15,7 @@ class GeminiGomme(GommeSaglayici):
 
     def __init__(self, model=None, api_anahtari=None, bekleme=None):
         self.model = model or ayarlar.EMBEDDING_MODELI
+        self.boyut = ayarlar.GOMME_BOYUTU
         anahtar = api_anahtari or ayarlar.env_oku("GEMINI_API_KEY")
         if not anahtar:
             raise GommeHatasi("GEMINI_API_KEY bulunamadı. .env dosyasına anahtarını yaz.")
@@ -26,7 +27,7 @@ class GeminiGomme(GommeSaglayici):
         if not metinler:
             return []
         ayar = types.EmbedContentConfig(
-            task_type=_GOREV[gorev], output_dimensionality=ayarlar.GOMME_BOYUTU)
+            task_type=_GOREV[gorev], output_dimensionality=self.boyut)
         for deneme in range(len(self._bekleme) + 1):
             try:
                 yanit = self._istemci.models.embed_content(
@@ -52,8 +53,11 @@ class GeminiGomme(GommeSaglayici):
         kod = getattr(e, "code", None)
         if kod == 429:
             return GommeHatasi("Gömme kotası doldu, biraz sonra tekrar dene.", kota_doldu=True)
-        if kod in (400, 401, 403):
+        # Google geçersiz anahtara da 400 der; o durumda mesajında "API key" geçer.
+        if kod in (401, 403) or (kod == 400 and "api key" in str(e).lower()):
             return GommeHatasi("API anahtarı geçersiz ya da gömme modeli için izin yok.")
+        if kod == 400:
+            return GommeHatasi("Google isteği reddetti (parça çok uzun ya da geçersiz olabilir).")
         if kod == 404:
             return GommeHatasi("Gömme modeli bulunamadı. ayarlar.py içindeki EMBEDDING_MODELI adını kontrol et.")
         if kod in (500, 503, 504):

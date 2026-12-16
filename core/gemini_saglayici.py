@@ -63,8 +63,11 @@ class GeminiSaglayici(SohbetSaglayici):
         kod = getattr(e, "code", None)
         if kod == 429:
             return SaglayiciHatasi("Ücretsiz kotam doldu, biraz sonra tekrar dene.", kota_doldu=True)
-        if kod in (400, 401, 403):
+        # Google geçersiz anahtara da 400 der; o durumda mesajında "API key" geçer.
+        if kod in (401, 403) or (kod == 400 and "api key" in str(e).lower()):
             return SaglayiciHatasi("API anahtarı geçersiz ya da bu işleme izni yok. .env dosyasını kontrol et.")
+        if kod == 400:
+            return SaglayiciHatasi("Google isteği reddetti. Sohbet çok uzadıysa yeni bir sohbet aç.")
         if kod in (404,):
             return SaglayiciHatasi("Model bulunamadı. ayarlar.py içindeki SOHBET_MODELI adını kontrol et.")
         if kod in (500, 503, 504):

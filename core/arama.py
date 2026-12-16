@@ -45,17 +45,17 @@ class AramaMotoru:
 
     def _indeks(self, alan_id):
         """Alanın kesitlerini ve BM25 indeksini döndürür. Dosyalar değişmediyse yeniden kurmaz."""
-        kesitler = self.depo.kesitleri_getir(alan_id)
-        imza = (len(kesitler), max((k.kimlik for k in kesitler), default=0))
+        imza = self.depo.icerik_surumu()
         kayit = self._onbellek.get(alan_id)
         if kayit and kayit[0] == imza:
             return kayit[1], kayit[2]
+        kesitler = self.depo.kesitleri_getir(alan_id)
         bm = BM25([kelimelere_ayir(k.metin) for k in kesitler])
         self._onbellek[alan_id] = (imza, kesitler, bm)
         return kesitler, bm
 
     def ara(self, alan_id, sorgu, adet=None, anlam=True):
-        adet = adet or ayarlar.ARAMA_SONUC_SAYISI
+        adet = ayarlar.ARAMA_SONUC_SAYISI if adet is None else max(0, adet)
         kesitler, bm = self._indeks(alan_id)
         self.bilgi = AramaBilgisi(kesit_sayisi=len(kesitler))
         if not kesitler or not sorgu.strip():
@@ -99,8 +99,16 @@ class AramaMotoru:
         benzerlikler = []
         for i, k in enumerate(kesitler):
             bayt = vektorler.get(k.kimlik)
-            if bayt is not None:     # vektörü henüz çıkmamış kesitler anlam sıralamasına girmez
+            # vektörü henüz çıkmamış (ya da eski boyutta kalmış) kesitler anlam sıralamasına girmez
+            if bayt is not None and len(bayt) == 4 * len(sorgu_vektoru):
                 benzerlikler.append((i, nokta_carpimi(sorgu_vektoru, vektore(bayt))))
+        if not benzerlikler:
+            self.bilgi.neden = "Anlam vektörleri eski boyutta; yeniden çıkarılmalı. Yalnız kelime araması yapıldı."
+            return {}
         benzerlikler.sort(key=lambda x: (-x[1], x[0]))
         self.bilgi.anlam_kullanildi = True
+        eski = sum(1 for bayt in vektorler.values() if len(bayt) != 4 * len(sorgu_vektoru))
+        self.bilgi.gomulu_kesit_sayisi = len(benzerlikler)
+        if eski:
+            self.bilgi.neden = f"{eski} kesitin anlam vektörü eski boyutta; yeniden çıkarılmalı."
         return {i: (sira, skor) for sira, (i, skor) in enumerate(benzerlikler[:ADAY_SAYISI], start=1)}
