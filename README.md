@@ -44,11 +44,7 @@ Dosyaların bilgisayarından çıkmaz: yapay zeka modelleri de bu bilgisayarda �
    ollama pull embeddinggemma
    ```
 
-6. Çalıştır (terminal penceresi açık kalmaz):
-
-   ```powershell
-   pyw main.py
-   ```
+6. Çalıştır: klasördeki **`Morpik.bat`** dosyasına çift tıkla.
 
 Ollama kurulu değilse de Morpik açılır: dosyaları adından ve içindeki kelimelerden bulur,
 yalnız cevap yazmaz ve anlamca arama yapmaz. Morpik'i kapatmak için maskota sağ tıkla → **Kapat**.
