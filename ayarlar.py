@@ -1,6 +1,4 @@
 """Tüm ayarlar tek yerde. Başka dosyalar sayıyı/adı kendi içine gömmez, buradan alır."""
-import os
-import re
 from pathlib import Path
 
 KLASOR = Path(__file__).resolve().parent
@@ -13,14 +11,6 @@ YAZI_TIPI_DOSYASI = KLASOR / "varliklar" / "yazi" / "Lexend-Regular.ttf"  # OFL 
 YAZI_TIPI_ADI = "Lexend"
 YAZI_BOYUTU = 10
 
-# --- Yapay zeka modelleri (adlar sık değişir, kodun içine gömülmez) ---
-SAGLAYICI = "gemini"                    # ileride "ollama" da olacak
-SOHBET_MODELI = "gemini-3.5-flash"      # 2026-12-15'te list_models ile doğrulandı, ücretsiz katmanda cevap verdi
-ISTEK_ZAMAN_ASIMI_SN = 45               # vektör isteği bu sürede yanıt vermezse vazgeç
-SOHBET_ZAMAN_ASIMI_SN = 120             # sohbet cevabı yavaş olabiliyor (45 sn yetmedi)
-YENIDEN_DENEME_BEKLEME_SN = (2, 5)      # Google "yoğun" (503) derse: 2 sn, sonra 5 sn bekleyip dene
-EMBEDDING_MODELI ="gemini-embedding-001"  # listede var (2026-12-15); Faz 6'da denenecek
-
 # --- Maskot ---
 MASKOT_GENISLIK_PIKSEL = 16
 MASKOT_YUKSEKLIK_PIKSEL = 13
@@ -29,8 +19,7 @@ KONUM_DOSYASI = VERI_KLASORU / "konum.json"  # maskotun son yeri
 SURUKLEME_ESIGI = 5                     # bu kadar pikselden az kıpırdarsa "tık" sayılır
 
 # --- Token çubuğu ---
-# Google ücretsiz katmandaki günlük sınırı bize bildirmez; bu sayı TAHMİNİDİR. Gerçek sınırı
-# öğrenince (ya da kota hatası alınca) buradan değiştir.
+# Bulut modeli kaldırıldı; çubuğun anlamı yerel model gelince yeniden konuşulacak.
 GUNLUK_TOKEN_BUTCESI = 250_000
 # Çubuk içi dolmaz; çubuğun KENDİ RENGİ kullanıma göre değişir.
 CUBUK_SARI_ESIGI = 0.5                  # kullanım %50'yi geçince sarı
@@ -60,6 +49,20 @@ KOD_UZANTILARI = {".py", ".js", ".ts", ".c", ".h", ".cpp", ".java", ".cs", ".htm
                   ".json", ".sh", ".go", ".rs", ".php", ".kt", ".yml", ".yaml"}
 ARAMA_ESIGI = 0.0                       # zayıf sonuçlarda normal sohbete dön (Faz 6'da ayarlanır)
 
+# --- Klasörler ve ad ile arama ---
+MAKS_TARANAN = 50_000                   # bir klasörden en fazla bu kadar dosya/klasör listelenir
+TARAMADA_ATLANAN = {"desktop.ini", "thumbs.db", "node_modules", "__pycache__", "venv"}
+TARAMA_TAZELIK_SN = 30                  # sorarken liste bundan eskiyse klasör yeniden taranır
+BULMA_SONUC_SAYISI = 6                  # cevapta en fazla kaç dosya gösterilir
+YEREL_KAYNAK_SAYISI = 3                 # eklenen dosyaların içinden en fazla kaç parça gösterilir
+# Açınca program gibi çalışan türler: Morpik bunları açmaz, yalnız klasörünü gösterir.
+CALISTIRILABILIR_UZANTILAR = {
+    ".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
+    ".msi", ".msp", ".scr", ".pif", ".cpl", ".hta", ".jar", ".reg", ".lnk", ".url", ".py", ".pyw",
+    ".sh", ".php", ".appref-ms", ".application", ".msc", ".gadget", ".inf", ".scf",
+    ".settingcontent-ms",
+}
+
 # --- Akıllı mod (Faz 7) ---
 MAKS_BAGLAM_KARAKTER = 4500             # bir soruyla modele en fazla bu kadar dosya yazısı gider
 TAKIP_SORGU_KARAKTER = 300              # takip sorusuna eklenen önceki sorunun en fazla uzunluğu
@@ -72,32 +75,10 @@ RENK_ZEMIN = "#18181F"
 RENK_YUZEY = "#22222C"
 RENK_VURGU = "#8A4FD6"
 RENK_VURGU_ACIK = "#B98AF0"
+RENK_BALON_KULLANICI = "#3A3A4C"         # senin balonun; Morpik'inki RENK_VURGU
+BALON_EN_FAZLA_ORAN = 0.85               # bir balon konuşma alanının en fazla bu kadarını kaplar
 
 
 def maskot_boyutu():
     """Ekrandaki maskot boyutu (genişlik, yükseklik) piksel olarak."""
     return (MASKOT_GENISLIK_PIKSEL * MASKOT_OLCEK, MASKOT_YUKSEKLIK_PIKSEL * MASKOT_OLCEK)
-
-
-def env_oku(ad, dosya=None):
-    """.env dosyasından bir değer okur. Önce bilgisayarın ortam değişkenlerine bakar.
-    Bulamazsa None döner. Anahtarlar koda gömülmez."""
-    if ad in os.environ:
-        return os.environ[ad]
-    dosya = Path(dosya) if dosya else KLASOR / ".env"
-    if not dosya.exists():
-        return None
-    ham = dosya.read_bytes()
-    # Not Defteri dosya başına görünmez bir işaret (BOM) koyabilir; PowerShell 5 ise UTF-16 yazar.
-    kodlama = "utf-16" if ham.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
-    for satir in ham.decode(kodlama, errors="replace").splitlines():
-        satir = satir.strip()
-        if not satir or satir.startswith("#") or "=" not in satir:
-            continue
-        anahtar, deger = satir.split("=", 1)
-        if anahtar.strip() == ad:
-            deger = deger.strip()
-            if deger[:1] in ("'", '"'):
-                return deger[1:].split(deger[0])[0]      # tırnak içindeki kısım
-            return re.split(r"(?:^|\s)#", deger)[0].strip()   # satır sonundaki "# not" değere girmez
-    return None

@@ -1,5 +1,4 @@
 """Denetimde bulunan hataların geri gelmediğini sınar (ağ yok, ekran yok)."""
-import os
 import sqlite3
 import tempfile
 import unittest
@@ -12,8 +11,6 @@ from core import iz_gunlugu, token_istatistik, veritabani
 from core.arama import gommeleme
 from core.dosya import dosya_okuyucu
 from core.arama.motor import AramaMotoru
-from core.model.gemini_gomme import GeminiGomme
-from core.model.gemini_saglayici import GeminiSaglayici
 from core.arama.gomme import GommeHatasi, baytlara, nokta_carpimi
 from core.arama.metin_isleme import kelimelere_ayir
 from core.dosya.parcalama import Kesit, satirlari_parcala
@@ -254,26 +251,12 @@ class DayaniklilikTesti(GeciciKlasorlu):
             '{"zaman": "2026-12-16 10:00:00", "giris_token": "5"}\n'.encode("utf-8-sig"))
         self.assertEqual([k["giris_token"] for k in iz_gunlugu.oku(self.iz)], [1])
 
-    def test_env_bos_deger_ve_sekmeli_yorum(self):
-        dosya = self.klasor / ".env"
-        dosya.write_text("BOS= # buraya yaz\nSEKME=abc\t# not\nDIYEZ=a#b\n", encoding="utf-8")
-        with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual([ayarlar.env_oku(a, dosya) for a in ("BOS", "SEKME", "DIYEZ")], ["", "abc", "a#b"])
-
     def test_gece_yarisini_asan_oturum(self):
         kayit = lambda z, t: {"zaman": z, "giris_token": t, "cikis_token": t}
         o = token_istatistik.ozet(
             [kayit("2026-12-15 23:50:00", 10), kayit("2026-12-16 00:05:00", 5)],
             datetime(2026, 12, 16, 0, 6), datetime(2026, 12, 15, 23, 45), 1000)
         self.assertEqual((o["oturum_toplam"], o["bugun_toplam"]), (30, 10))
-
-    def test_env_dosyasi_bom_utf16_ve_yorum(self):
-        dosya = self.klasor / ".env"
-        with mock.patch.dict(os.environ, {}, clear=True):
-            for kodlama in ("utf-8-sig", "utf-16"):
-                dosya.write_bytes('ANAHTAR=abc # not\nB="x # y"\n'.encode(kodlama))
-                self.assertEqual(ayarlar.env_oku("ANAHTAR", dosya), "abc")
-                self.assertEqual(ayarlar.env_oku("B", dosya), "x # y")
 
     def test_yarida_kalan_yukseltme_veritabanini_bozmaz(self):
         yol = self.klasor / "v.db"
@@ -312,38 +295,6 @@ class DayaniklilikTesti(GeciciKlasorlu):
         with mock.patch.object(ayarlar, "MAKS_METIN_KARAKTER", 50):
             with self.assertRaisesRegex(dosya_okuyucu.DosyaHatasi, "çok uzun"):
                 dosya_okuyucu.dosyayi_oku(yol)
-
-
-class GoogleHataMesajiTesti(unittest.TestCase):
-    class Hata(Exception):
-        def __init__(self, kod, mesaj):
-            super().__init__(mesaj)
-            self.code = kod
-
-    def test_400_her_zaman_anahtar_hatasi_degildir(self):
-        for sinif in (GeminiSaglayici, GeminiGomme):
-            self.assertIn("anahtar", str(sinif._cevir(self.Hata(400, "API key not valid"))))
-            self.assertNotIn("anahtar", str(sinif._cevir(self.Hata(400, "request payload too large"))))
-
-
-class GommeIstegiTesti(unittest.TestCase):
-    """GeminiGomme'nin ağ çağrısı sahtesiyle değiştirilerek sınanır."""
-
-    def gomme(self, *yanitlar):
-        g = GeminiGomme(api_anahtari="deneme", bekleme=(0,))
-        g._istemci = mock.Mock()
-        g._istemci.models.embed_content.side_effect = yanitlar
-        return g
-
-    def yanit(self, *vektorler):
-        return mock.Mock(embeddings=[mock.Mock(values=list(v)) for v in vektorler])
-
-    def test_vektorler_normallestirilir(self):
-        self.assertEqual(self.gomme(self.yanit([3.0, 4.0])).gom(["a"]), [[0.6, 0.8]])
-
-    def test_eksik_vektor_sayisi_hata_verir(self):
-        with self.assertRaises(GommeHatasi):
-            self.gomme(self.yanit([1.0])).gom(["a", "b"])
 
 
 if __name__ == "__main__":

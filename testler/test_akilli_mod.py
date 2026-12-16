@@ -8,11 +8,11 @@ from core.arama import gommeleme
 from core.model import akilli_mod
 from core.model.akilli_mod import AkilliMod, arama_sorgusu, atif_numaralari, baglam_kur
 from core.arama.motor import AramaMotoru, Sonuc
-from core.model.gemini_gomme import GeminiGomme
 from core.arama.gomme import GommeHatasi
 from core.dosya.parcalama import Kesit
 from core.model.saglayici import Mesaj, Parca, SaglayiciHatasi, SohbetSaglayici
 from core.model.sohbet import Sohbet
+from core import veritabani
 from core.veritabani import Depo
 from testler.test_arama import SahteGomme
 
@@ -201,22 +201,6 @@ class GommeArkaPlanTesti(Temel):
         an[0] = 161
         self.assertTrue(soguma.hazir())
 
-    def test_sorgu_gomme_kisa_sureli_ve_denemesiz(self):
-        g = GeminiGomme(api_anahtari="sahte", bekleme=(0, 0))
-        ayarlar_ = []
-
-        def patla(**k):
-            ayarlar_.append(k["config"])
-            raise TimeoutError
-
-        with mock.patch.object(g._istemci.models, "embed_content", side_effect=patla):
-            for gorev in ("sorgu", "belge"):
-                with self.assertRaises(GommeHatasi):
-                    g.gom(["x"], gorev)
-        self.assertEqual(ayarlar_[0].http_options.timeout, 12_000)
-        self.assertIsNone(ayarlar_[1].http_options)
-
-
 class GocTesti(unittest.TestCase):
     def test_surum_3_veritabani_yukselir_veri_kalir(self):
         with tempfile.TemporaryDirectory() as k:
@@ -227,7 +211,7 @@ class GocTesti(unittest.TestCase):
             d.kapat()
             d = Depo(yol)
             self.assertEqual([m.metin for m, _ in d.mesajlari_kaynaklariyla(sid)], ["soru", "cevap"])
-            self.assertEqual(d._db.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(d._db.execute("PRAGMA user_version").fetchone()[0], veritabani.SURUM)
             d.kapat()
 
 

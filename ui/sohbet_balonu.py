@@ -5,19 +5,21 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QTextCharFormat, QTextCursor
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMenu, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
+                               QListWidgetItem, QMenu, QPushButton, QVBoxLayout, QWidget)
 
 import ayarlar
+from core import yerel_cevap
 from core.arama import gommeleme
-from core.dosya import dosya_ekleme, dosya_okuyucu
+from core.dosya import ac, dosya_ekleme, dosya_okuyucu
 from core.model import akilli_mod
 from core.dosya.dosya_okuyucu import DosyaHatasi
 from ui.acilir_metin import AcilirMetin
 from ui.gomme_isi import GommeIsi
 from ui.gorunum import ikon
 from ui.token_cubugu import EkranCubugu
+from ui.yazisma import Yazisma
 
 PANEL_GENISLIGI = 190
 
@@ -66,12 +68,33 @@ class DosyaIsi(QThread):
                 self.sonuc_geldi.emit(f"{Path(yol).name} eklenemedi ({type(e).__name__}).")
 
 
+class KlasorIsi(QThread):
+    """Yeni seçilen klasörü tarar; büyük klasörde pencere donmasın diye ayrı iş parçacığında çalışır."""
+
+    def __init__(self, depo, alan_id):
+        super().__init__()
+        self._depo, self.alan_id = depo, alan_id
+        self.hata = None
+
+    def run(self):
+        try:
+            yerel_cevap.klasorleri_yenile(self._depo, self.alan_id, dur=self.isInterruptionRequested)
+        except Exception as e:
+            self.hata = type(e).__name__
+
+
 STIL = f"""
 QWidget#balon {{ background: {ayarlar.RENK_ZEMIN}; border: 2px solid {ayarlar.RENK_VURGU}; }}
-QTextBrowser, QLineEdit, QListWidget, QComboBox {{
+QLineEdit, QListWidget, QComboBox {{
     background: {ayarlar.RENK_YUZEY}; color: #ECE8F5; border: none; padding: 6px;
     selection-background-color: {ayarlar.RENK_VURGU};
 }}
+QScrollArea#yazisma {{ background: {ayarlar.RENK_YUZEY}; border: none; }}
+QWidget#yazismaIci {{ background: {ayarlar.RENK_YUZEY}; }}
+QFrame#benim {{ background: {ayarlar.RENK_BALON_KULLANICI}; border-radius: 10px; }}
+QFrame#morpik {{ background: {ayarlar.RENK_VURGU}; border-radius: 10px; }}
+QFrame#benim QLabel {{ color: #ECE8F5; selection-background-color: {ayarlar.RENK_VURGU}; }}
+QFrame#morpik QLabel {{ color: #FFFFFF; selection-background-color: {ayarlar.RENK_ZEMIN}; }}
 QListWidget::item {{ padding: 6px; }}
 QListWidget::item:selected {{ background: {ayarlar.RENK_VURGU}; color: white; }}
 QComboBox QAbstractItemView {{ background: {ayarlar.RENK_YUZEY}; color: #ECE8F5; }}
@@ -102,6 +125,8 @@ class SohbetBalonu(QWidget):
         self._panel_kaymasi = 0      # panel açılınca balon sola ne kadar kaydı
         self._dosya_mesajlari = []
         self._kaynaklar = []         # ekrandaki kartların kaynakları; link "kaynak:3" -> 3. eleman
+        self._bulunanlar = []        # ekrandaki dosya satırları; "ac:3" / "goster:3" -> 3. eleman
+        self._klasor_isi = None
         self._acilir = AcilirMetin() # kaynak metni ve röntgen aynı küçük pencerede açılır
         akilli = getattr(sohbet, "akilli", None)
         self._gomme = akilli.motor.gomme if akilli else None
@@ -115,9 +140,9 @@ class SohbetBalonu(QWidget):
         self._panel_dugmesi.setToolTip("Sohbet geçmişi")
         self._panel_dugmesi.setObjectName("duz")
         self._panel_dugmesi.clicked.connect(self.paneli_ac_kapat)
-        self._gecmis = QTextBrowser()
-        self._gecmis.setOpenLinks(False)      # kart tıklanınca sayfa açmaya çalışmasın
-        self._gecmis.anchorClicked.connect(self._kaynak_ac)
+        self._gecmis = Yazisma()
+        self._gecmis.baglanti.connect(self._baglanti_tiklandi)
+        self._cevap_balonu = None    # o an içine yazılan Morpik balonu
         self._rontgen_dugmesi = QPushButton("Röntgen")
         self._rontgen_dugmesi.setToolTip("Son soruda hangi parçalar neden bulundu?")
         self._rontgen_dugmesi.setObjectName("duz")
@@ -172,6 +197,16 @@ class SohbetBalonu(QWidget):
         sol.addLayout(alan_satiri)
         sol.addWidget(self._yeni_dugmesi)
         sol.addWidget(self._liste, 3)
+        self._klasor_dugmesi = QPushButton("Klasör ekle")
+        self._klasor_dugmesi.setToolTip("Morpik'in dosya arayacağı klasörü seç (yalnız okur)")
+        self._klasor_dugmesi.clicked.connect(self._klasor_sec)
+        self._klasor_listesi = QListWidget()
+        self._klasor_listesi.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._klasor_listesi.setTextElideMode(Qt.ElideRight)
+        self._klasor_listesi.setContextMenuPolicy(Qt.CustomContextMenu)
+        self._klasor_listesi.customContextMenuRequested.connect(self._klasor_menusu)
+        sol.addWidget(self._klasor_dugmesi)
+        sol.addWidget(self._klasor_listesi, 1)
         self._dosya_dugmesi = QPushButton(ikon("attach_file", "#FFFFFF"), " Dosya ekle")
         self._dosya_dugmesi.setToolTip("PDF, Word, metin ya da kod dosyası ekle (sürükleyip bırakabilirsin)")
         self._dosya_dugmesi.clicked.connect(self._dosya_sec)
@@ -181,7 +216,7 @@ class SohbetBalonu(QWidget):
         self._dosya_listesi.setContextMenuPolicy(Qt.CustomContextMenu)
         self._dosya_listesi.customContextMenuRequested.connect(self._dosya_menusu)
         sol.addWidget(self._dosya_dugmesi)
-        sol.addWidget(self._dosya_listesi, 2)
+        sol.addWidget(self._dosya_listesi, 1)
         self._panel.hide()
         self.setAcceptDrops(True)   # dosyayı balonun üzerine sürükleyip bırakabilmek için
         self._dosya_isi = None
@@ -194,7 +229,7 @@ class SohbetBalonu(QWidget):
         if self._depo is None:
             self._panel_dugmesi.hide()   # veritabanı yoksa geçmiş paneli de yok
         if baslangic_hatasi:
-            self._yaz(f"[{baslangic_hatasi}]\n")
+            self._gecmis.balon_ekle(False, f"[{baslangic_hatasi}]")
             self._giris.setEnabled(False)
             self._buton.setEnabled(False)
         if self._depo is not None:   # önceden eklenmiş, vektörü eksik dosyalar varsa tamamla
@@ -256,6 +291,7 @@ class SohbetBalonu(QWidget):
         self._alan_secici.blockSignals(False)
 
     def _liste_yenile(self):
+        self._klasor_listesini_yenile()
         self._dosya_listesini_yenile()
         self._liste.clear()
         for s in self._depo.sohbetleri_listele(self._sohbet.alan_id):
@@ -331,9 +367,11 @@ class SohbetBalonu(QWidget):
         sohbet_id = oge.data(Qt.UserRole)
         self._sohbet.ac(sohbet_id)
         self._ekrani_temizle()
-        for m, kaynaklar in self._depo.mesajlari_kaynaklariyla(sohbet_id):
-            self._yaz(f"\nSen: {m.metin}\n" if m.rol == "user" else f"Morpik: {m.metin}\n")
-            self._kartlari_yaz(kaynaklar)
+        bulunanlar = self._depo.bulunanlari_getir(sohbet_id)
+        for i, (m, kaynaklar) in enumerate(self._depo.mesajlari_kaynaklariyla(sohbet_id)):
+            balon = self._gecmis.balon_ekle(m.rol == "user", m.metin)
+            self._dosya_satirlarini_yaz(balon, bulunanlar.get(i, []))
+            self._kartlari_yaz(balon, kaynaklar)
 
     def _liste_menusu(self, nokta):
         oge = self._liste.itemAt(nokta)
@@ -351,6 +389,60 @@ class SohbetBalonu(QWidget):
             self._sohbet.yeni_sohbet()
             self._ekrani_temizle()
         self._liste_yenile()
+
+    # ---------- Klasörler ----------
+    def _klasor_sec(self):
+        yol = QFileDialog.getExistingDirectory(self, "Morpik'in arayacağı klasör")
+        if yol:
+            self._klasorleri_ekle([yol])
+
+    def _klasorleri_ekle(self, yollar):
+        if self._depo is None:
+            return
+        if self._klasor_isi and self._klasor_isi.isRunning():
+            self._durum.setText("Önceki klasör taranıyor; bitince tekrar ekle.")
+            return
+        alan_id = self._sohbet.alan_id
+        for yol in yollar:
+            self._depo.klasor_ekle(alan_id, str(Path(yol).resolve()))
+        self._durum.setText("Klasör taranıyor…")
+        self._klasor_listesini_yenile()
+        self._klasor_isi = KlasorIsi(self._depo, alan_id)
+        self._klasor_isi.finished.connect(self._klasor_tarandi)
+        self._klasor_isi.start()
+
+    def _klasor_tarandi(self):
+        self._klasor_listesini_yenile()
+        if self._klasor_isi.hata:
+            self._durum.setText(f"Klasör taranamadı ({self._klasor_isi.hata}).")
+            return
+        satirlar = []
+        for k in self._depo.klasorleri_listele(self._klasor_isi.alan_id):
+            ad = Path(k["yol"]).name or k["yol"]
+            satirlar.append(f"{ad}: {k['dosya_sayisi']} dosya hazır." if k["tarama"] else f"{ad} açılamadı.")
+        self._durum.setText("\n".join(satirlar))
+
+    def _klasor_listesini_yenile(self):
+        self._klasor_listesi.clear()
+        for k in self._depo.klasorleri_listele(self._sohbet.alan_id):
+            oge = QListWidgetItem(f"{Path(k['yol']).name or k['yol']}  ({k['dosya_sayisi']} dosya)")
+            oge.setData(Qt.UserRole, k["id"])
+            oge.setToolTip(k["yol"])
+            self._klasor_listesi.addItem(oge)
+
+    def _klasor_menusu(self, nokta):
+        oge = self._klasor_listesi.itemAt(nokta)
+        if not oge or self._mesgul():
+            return
+        menu = QMenu(self)
+        klasor_id = oge.data(Qt.UserRole)
+        menu.addAction(ikon("delete"), "Listeden çıkar (dosyalar silinmez)", lambda: self._klasor_sil(klasor_id))
+        menu.exec(self._klasor_listesi.mapToGlobal(nokta))
+        menu.deleteLater()
+
+    def _klasor_sil(self, klasor_id):
+        self._depo.klasor_sil(klasor_id)
+        self._klasor_listesini_yenile()
 
     # ---------- Dosyalar ----------
     def _dosya_sec(self):
@@ -398,9 +490,14 @@ class SohbetBalonu(QWidget):
 
     def dropEvent(self, olay):
         yollar = [u.toLocalFile() for u in olay.mimeData().urls() if u.isLocalFile()]
-        if yollar:
-            olay.acceptProposedAction()
-            self._dosyalari_ekle(yollar)
+        if not yollar:
+            return
+        olay.acceptProposedAction()
+        klasorler = [y for y in yollar if Path(y).is_dir()]
+        if klasorler:
+            self._klasorleri_ekle(klasorler)
+        if len(klasorler) < len(yollar):
+            self._dosyalari_ekle([y for y in yollar if y not in klasorler])
 
     # ---------- Anlam vektörleri (arka planda) ----------
     def gomme_iste(self, alan_id):
@@ -429,26 +526,43 @@ class SohbetBalonu(QWidget):
 
     # ---------- Kaynak kartları ve röntgen ----------
     def _ekrani_temizle(self):
-        self._gecmis.clear()
+        self._gecmis.temizle()
         self._kaynaklar = []
+        self._bulunanlar = []
         self._rontgen_dugmesi.hide()
 
-    def _kartlari_yaz(self, kaynaklar):
+    def _kartlari_yaz(self, balon, kaynaklar):
         for k in kaynaklar:
-            bicim = QTextCharFormat()
-            bicim.setAnchor(True)
-            bicim.setAnchorHref(f"kaynak:{len(self._kaynaklar)}")
-            bicim.setForeground(QColor(ayarlar.RENK_VURGU_ACIK))
-            bicim.setFontUnderline(True)
+            adres = f"kaynak:{len(self._kaynaklar)}"
             self._kaynaklar.append(k)
-            self._yaz(f"[{k.no}] {k.etiket}", bicim)
-            self._yaz("\n")
+            balon.yaz("\n")
+            balon.baglanti_yaz(f"[{k.no}] {k.etiket}", adres)
 
-    def _kaynak_ac(self, adres):
-        sira = adres.toString().removeprefix("kaynak:")
-        if sira.isdigit() and int(sira) < len(self._kaynaklar):
-            k = self._kaynaklar[int(sira)]
-            self._acilir_goster(f"[{k.no}] {k.etiket}", k.metin)
+    def _dosya_satirlarini_yaz(self, balon, bulunanlar):
+        """Her dosya: adı, bulunduğu klasör, "Aç" ve "Klasörü göster"."""
+        for b in bulunanlar:
+            sira = len(self._bulunanlar)
+            self._bulunanlar.append(b)
+            balon.yaz(f"\n\n{'📁 ' if b.klasor_mu else ''}{b.ad}\n{b.konum}\n")
+            if b.klasor_mu or not ac.calistirilabilir(b.yol):
+                balon.baglanti_yaz("Aç", f"ac:{sira}")
+                balon.yaz("     ")
+            balon.baglanti_yaz("Klasörü göster", f"goster:{sira}")
+
+    def _baglanti_tiklandi(self, adres):
+        tur, _, sira = adres.partition(":")
+        liste = self._kaynaklar if tur == "kaynak" else self._bulunanlar
+        if not sira.isdigit() or int(sira) >= len(liste):
+            return
+        oge = liste[int(sira)]
+        if tur == "kaynak":
+            self._acilir_goster(f"[{oge.no}] {oge.etiket}", oge.metin)
+            return
+        try:
+            (ac.ac if tur == "ac" else ac.klasorde_goster)(oge.yol)
+            self._durum.setText("")
+        except ac.AcmaHatasi as e:
+            self._durum.setText(str(e))
 
     def _rontgen_ac(self):
         if self._sohbet.son_hazirlik:
@@ -460,25 +574,18 @@ class SohbetBalonu(QWidget):
                             (ekran.x(), ekran.y(), ekran.width(), ekran.height()))
 
     # ---------- Mesaj akışı ----------
-    def _yaz(self, metin, bicim=None):
-        imlec = self._gecmis.textCursor()
-        imlec.movePosition(QTextCursor.End)
-        # Biçim her seferinde verilir: yoksa karttan sonraki yazı da link gibi görünür.
-        imlec.insertText(metin, bicim or QTextCharFormat())
-        self._gecmis.setTextCursor(imlec)
-        self._gecmis.ensureCursorVisible()
-
     def _gonder(self):
         metin = self._giris.text().strip()
         if not metin or self._sohbet is None or self._mesgul():
             return
         self._giris.clear()
-        self._yaz(f"\nSen: {metin}\nMorpik: ")
+        self._gecmis.balon_ekle(True, metin)
+        self._cevap_balonu = None
         self._giris.setEnabled(False)
         self._buton.setEnabled(False)
         self._gecmisi_kilitle(True)
         self._rontgen_dugmesi.hide()
-        self._durum.setText("Morpik düşünüyor…")
+        self._durum.setText("Morpik arıyor…" if self._sohbet.saglayici is None else "Morpik düşünüyor…")
         self._is = CevapIsi(self._sohbet, metin)
         self._is.parca_geldi.connect(self._parca_geldi)
         self._is.finished.connect(self._bitti)
@@ -486,11 +593,14 @@ class SohbetBalonu(QWidget):
 
     def _parca_geldi(self, parca):
         self._durum.setText("")
-        self._yaz(parca)
+        if self._cevap_balonu is None:      # ilk parça gelince Morpik'in balonu açılır
+            self._cevap_balonu = self._gecmis.balon_ekle(False)
+        self._cevap_balonu.yaz(parca)
 
     def _bitti(self):
-        self._yaz("\n")
-        self._kartlari_yaz(self._sohbet.son_kaynaklar)
+        if self._cevap_balonu is not None:
+            self._dosya_satirlarini_yaz(self._cevap_balonu, self._sohbet.son_bulunanlar)
+            self._kartlari_yaz(self._cevap_balonu, self._sohbet.son_kaynaklar)
         self._rontgen_dugmesi.setVisible(self._sohbet.son_hazirlik is not None)
         self._durum.setText("")
         self._gecmisi_kilitle(False)
@@ -506,7 +616,8 @@ class SohbetBalonu(QWidget):
         Hepsi durduysa True; biri hâlâ (ör. Google'dan yanıt beklerken) çalışıyorsa False."""
         self._kapaniyor = True
         self._acilir.hide()
-        isler = [i for i in (self._is, self._dosya_isi, self._gomme_isi) if i and i.isRunning()]
+        isler = [i for i in (self._is, self._dosya_isi, self._klasor_isi, self._gomme_isi)
+                 if i and i.isRunning()]
         for i in isler:
             i.requestInterruption()
         son = time.monotonic() + bekleme_ms / 1000

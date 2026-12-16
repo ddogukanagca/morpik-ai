@@ -3,18 +3,13 @@
 Kullanım (proje klasöründe):
     py -m eval.ara "deadlock nedir"                 # ilk çalışma alanında ara
     py -m eval.ara "deadlock nedir" --alan 2        # 2 numaralı alanda ara
-    py -m eval.ara "deadlock nedir" --sadece-kelime # internet kullanma, yalnız BM25
-    py -m eval.ara --gom                            # vektörü eksik kesitleri çıkar (Gemini'ye istek atar)
     py -m eval.ara --alanlar                        # alanları ve içindeki dosyaları listele
 """
 import argparse
 import sys
 
 import ayarlar
-from core.arama import gommeleme
 from core.arama.motor import AramaMotoru
-from core.model.gemini_gomme import GeminiGomme
-from core.arama.gomme import GommeHatasi
 from core.dosya.parcalama import etiket
 from core.veritabani import Depo
 
@@ -29,8 +24,6 @@ def main():
     p.add_argument("sorgu", nargs="?", help="aranacak soru")
     p.add_argument("--alan", type=int, help="çalışma alanı numarası (varsayılan: ilk alan)")
     p.add_argument("--adet", type=int, default=ayarlar.ARAMA_SONUC_SAYISI)
-    p.add_argument("--sadece-kelime", action="store_true", help="anlam araması yapma (internet gerekmez)")
-    p.add_argument("--gom", action="store_true", help="vektörü eksik kesitleri çıkar")
     p.add_argument("--alanlar", action="store_true", help="alanları ve dosyaları listele")
     p.add_argument("--veritabani", help="başka bir veritabanı dosyası (denemeler için)")
     p.add_argument("--ekle", nargs="+", metavar="DOSYA", help="dosyaları seçilen alana ekle")
@@ -58,25 +51,10 @@ def main():
                 _yaz(str(e))
         return
 
-    gomme = None
-    if not a.sadece_kelime:
-        try:
-            gomme = GeminiGomme()
-        except GommeHatasi as e:
-            _yaz(f"(anlam araması kapalı: {e})")
-
-    if a.gom:
-        if gomme is None:
-            _yaz("Gömme için sağlayıcı gerekli.")
-            return
-        d = gommeleme.eksikleri_gom(depo, gomme, alan)
-        _yaz(f"{d.yeni_gomulen} kesit gömüldü, {d.kalan} kalan." + (f"  Hata: {d.hata}" if d.hata else ""))
-        return
-
     if not a.sorgu:
-        p.error("aranacak soruyu yaz (ya da --gom / --alanlar kullan)")
+        p.error("aranacak soruyu yaz (ya da --alanlar kullan)")
 
-    motor = AramaMotoru(depo, gomme)
+    motor = AramaMotoru(depo)
     sonuclar = motor.ara(alan, a.sorgu, a.adet)
     b = motor.bilgi
     _yaz(f"\nSoru: {a.sorgu}")

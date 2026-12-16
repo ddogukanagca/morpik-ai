@@ -56,6 +56,12 @@ class Hazirlik:
     kullanilan: set = field(default_factory=set)   # cevapta numarası geçenler
 
 
+def selamlasma_mi(soru):
+    """Mesaj yalnız selamlaşma/teşekkür mü? (Dosyalarda aramaya gerek yok.)"""
+    kelimeler = kelimelere_ayir(soru)
+    return bool(kelimeler) and all(k in _SOHBET_KOKLERI for k in kelimeler)
+
+
 def _gonderme_mi(soru):
     """Bu soru tek başına anlaşılmıyor mu (öncekine gönderme yapıyor mu)?"""
     if not kelimelere_ayir(soru):
@@ -153,8 +159,7 @@ class AkilliMod:
         (normal sohbet). gecmis: bu sorudan ÖNCEKİ mesajlar."""
         if not self.motor.depo.dosyalari_listele(alan_id):
             return None
-        kelimeler = kelimelere_ayir(soru)
-        if kelimeler and all(k in _SOHBET_KOKLERI for k in kelimeler):
+        if selamlasma_mi(soru):
             return None
         sorgu = arama_sorgusu(soru, gecmis)
         if not kelimelere_ayir(sorgu):

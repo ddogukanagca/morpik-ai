@@ -1,6 +1,6 @@
 """Sağlayıcı arayüzü: "bir yapay zeka modeliyle nasıl konuşulur" sözleşmesi.
 
-Gemini de, ileride Ollama da bu sözleşmeye uyar. Böylece sohbet kodu hangi modelin
+Yerel model (Ollama) bu sözleşmeye uyacak. Böylece sohbet kodu hangi modelin
 arkada çalıştığını bilmek zorunda kalmaz (sağlayıcı değiştirmek tek satırlık iş olur).
 Ekranı bilmez.
 """

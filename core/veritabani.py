@@ -11,10 +11,12 @@ from functools import wraps
 from pathlib import Path
 
 from core.model.akilli_mod import Kaynak
+from core.arama.dosya_bulucu import Bulunan
+from core.dosya.klasor_tarama import Oge
 from core.dosya.parcalama import Kesit
 from core.model.saglayici import Mesaj
 
-SURUM = 4
+SURUM = 5
 VARSAYILAN_ALAN = "Genel Sohbet"
 BASLIK_UZUNLUGU = 40
 
@@ -64,6 +66,24 @@ _SEMALAR = (
                 CREATE TABLE IF NOT EXISTS kaynak (
                     mesaj_id INTEGER NOT NULL REFERENCES mesaj(id) ON DELETE CASCADE,
                     no INTEGER NOT NULL, etiket TEXT NOT NULL, metin TEXT NOT NULL,
+                    PRIMARY KEY (mesaj_id, no));
+                """,
+    # 5: seçilen klasörler, içlerindeki adlar ve cevapta gösterilen dosyalar
+    """
+                CREATE TABLE IF NOT EXISTS klasor (
+                    id INTEGER PRIMARY KEY,
+                    alan_id INTEGER NOT NULL REFERENCES calisma_alani(id) ON DELETE CASCADE,
+                    yol TEXT NOT NULL, tarama REAL,
+                    UNIQUE (alan_id, yol));
+                CREATE TABLE IF NOT EXISTS klasor_ogesi (
+                    klasor_id INTEGER NOT NULL REFERENCES klasor(id) ON DELETE CASCADE,
+                    goreli TEXT NOT NULL, klasor_mu INTEGER NOT NULL, boyut INTEGER NOT NULL,
+                    degisme REAL NOT NULL,
+                    PRIMARY KEY (klasor_id, goreli));
+                CREATE TABLE IF NOT EXISTS bulunan (
+                    mesaj_id INTEGER NOT NULL REFERENCES mesaj(id) ON DELETE CASCADE,
+                    no INTEGER NOT NULL, yol TEXT NOT NULL, ad TEXT NOT NULL, konum TEXT NOT NULL,
+                    klasor_mu INTEGER NOT NULL,
                     PRIMARY KEY (mesaj_id, no));
                 """,
 )
@@ -187,7 +207,7 @@ class Depo:
             self._mesaj_satiri(sohbet_id, rol, metin)
 
     @_kilitli
-    def cift_kaydet(self, alan_id, sohbet_id, baslik, soru, cevap, kaynaklar=()):
+    def cift_kaydet(self, alan_id, sohbet_id, baslik, soru, cevap, kaynaklar=(), bulunanlar=()):
         """Soru, cevap ve cevabın kaynaklarını TEK işlemde yazar (sohbet_id None ise sohbeti de açar).
         Sohbet id'si döner."""
         with self._db:
@@ -198,6 +218,9 @@ class Depo:
             self._db.executemany(
                 "INSERT INTO kaynak (mesaj_id, no, etiket, metin) VALUES (?, ?, ?, ?)",
                 [(mesaj_id, k.no, k.etiket, k.metin) for k in kaynaklar])
+            self._db.executemany(
+                "INSERT INTO bulunan (mesaj_id, no, yol, ad, konum, klasor_mu) VALUES (?, ?, ?, ?, ?, ?)",
+                [(mesaj_id, n, b.yol, b.ad, b.konum, b.klasor_mu) for n, b in enumerate(bulunanlar, start=1)])
         return sohbet_id
 
     def _mesaj_satiri(self, sohbet_id, rol, metin):
@@ -224,6 +247,63 @@ class Depo:
         return [(Mesaj(s["rol"], s["metin"]), kaynaklar.get(s["id"], [])) for s in self._db.execute(
             "SELECT id, rol, metin FROM mesaj WHERE sohbet_id = ? ORDER BY id", (sohbet_id,))]
 
+
+    @_kilitli
+    def bulunanlari_getir(self, sohbet_id):
+        """Sohbetteki cevapların gösterdiği dosyalar: {mesajın sohbetteki sırası: [Bulunan, ...]}."""
+        sira = {s["id"]: i for i, s in enumerate(self._db.execute(
+            "SELECT id FROM mesaj WHERE sohbet_id = ? ORDER BY id", (sohbet_id,)))}
+        sonuc = {}
+        for s in self._db.execute(
+                "SELECT b.* FROM bulunan b JOIN mesaj m ON m.id = b.mesaj_id "
+                "WHERE m.sohbet_id = ? ORDER BY b.mesaj_id, b.no", (sohbet_id,)):
+            sonuc.setdefault(sira[s["mesaj_id"]], []).append(
+                Bulunan(s["yol"], s["ad"], s["konum"], bool(s["klasor_mu"])))
+        return sonuc
+
+    # ---------- Seçilen klasörler ----------
+    @_kilitli
+    def klasor_ekle(self, alan_id, yol):
+        """Döndürür: (klasor_id, yeni_mi)."""
+        var = self._db.execute(
+            "SELECT id FROM klasor WHERE alan_id = ? AND yol = ?", (alan_id, yol)).fetchone()
+        if var:
+            return var["id"], False
+        with self._db:
+            return self._db.execute(
+                "INSERT INTO klasor (alan_id, yol) VALUES (?, ?)", (alan_id, yol)).lastrowid, True
+
+    @_kilitli
+    def klasorleri_listele(self, alan_id):
+        return [dict(s) for s in self._db.execute(
+            "SELECT k.id, k.yol, k.tarama, (SELECT COUNT(*) FROM klasor_ogesi o "
+            "WHERE o.klasor_id = k.id AND o.klasor_mu = 0) AS dosya_sayisi "
+            "FROM klasor k WHERE k.alan_id = ? ORDER BY k.id", (alan_id,))]
+
+    @_kilitli
+    def klasor_sil(self, klasor_id):
+        """Yalnız Morpik'in listesinden çıkarır; diskteki dosyalara dokunmaz."""
+        with self._db:
+            self._db.execute("DELETE FROM klasor WHERE id = ?", (klasor_id,))
+
+    @_kilitli
+    def klasor_icerigi_yaz(self, klasor_id, ogeler, zaman):
+        with self._db:
+            if not self._db.execute("UPDATE klasor SET tarama = ? WHERE id = ?", (zaman, klasor_id)).rowcount:
+                return       # tarama sürerken klasör listeden çıkarılmış
+            self._db.execute("DELETE FROM klasor_ogesi WHERE klasor_id = ?", (klasor_id,))
+            self._db.executemany(
+                "INSERT OR REPLACE INTO klasor_ogesi (klasor_id, goreli, klasor_mu, boyut, degisme) "
+                "VALUES (?, ?, ?, ?, ?)",
+                [(klasor_id, o.goreli, o.klasor_mu, o.boyut, o.degisme) for o in ogeler])
+
+    @_kilitli
+    def klasor_ogeleri(self, alan_id):
+        """[(kök klasör yolu, Oge), ...]"""
+        return [(s["yol"], Oge(s["goreli"], bool(s["klasor_mu"]), s["boyut"], s["degisme"]))
+                for s in self._db.execute(
+                    "SELECT k.yol, o.* FROM klasor_ogesi o JOIN klasor k ON k.id = o.klasor_id "
+                    "WHERE k.alan_id = ?", (alan_id,))]
 
     # ---------- Dosyalar ve kesitleri (Faz 5) ----------
     @_kilitli

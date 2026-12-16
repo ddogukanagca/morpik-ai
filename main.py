@@ -11,10 +11,6 @@ import ayarlar
 from core import iz_gunlugu, token_istatistik
 from core.model.akilli_mod import AkilliMod
 from core.arama.motor import AramaMotoru
-from core.model.gemini_gomme import GeminiGomme
-from core.model.gemini_saglayici import GeminiSaglayici
-from core.arama.gomme import GommeHatasi
-from core.model.saglayici import SaglayiciHatasi
 from core.model.sohbet import Sohbet
 from core.veritabani import Depo
 from ui.gorunum import yazi_tipini_yukle
@@ -25,17 +21,11 @@ from ui.tepsi import tepsi_olustur
 
 
 def sohbeti_hazirla():
-    """Sağlayıcıyı kurar. Anahtar yoksa ya da veritabanı açılmazsa çökmez; balon hatayı gösterir."""
+    """Sohbeti kurar. Veritabanı açılmazsa çökmez; balon hatayı gösterir.
+    Cevap yazan model henüz yok (sağlayıcı None): Morpik dosyaları bulup gösterir."""
     try:
-        saglayici = GeminiSaglayici()
         depo = Depo(ayarlar.VERITABANI)
-        try:
-            gomme = GeminiGomme()
-        except GommeHatasi:
-            gomme = None      # anlam araması olmadan, yalnız kelime aramasıyla çalışır
-        return Sohbet(saglayici, depo=depo, akilli=AkilliMod(AramaMotoru(depo, gomme))), None
-    except SaglayiciHatasi as e:
-        return None, str(e)
+        return Sohbet(None, depo=depo, akilli=AkilliMod(AramaMotoru(depo))), None
     except (sqlite3.Error, RuntimeError, OSError) as e:
         return None, f"Veritabanı açılamadı: {e}"
 
