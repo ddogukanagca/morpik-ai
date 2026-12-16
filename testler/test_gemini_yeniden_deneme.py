@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 from google.genai import errors
 
-from core.gemini_saglayici import GeminiSaglayici
-from core.saglayici import Mesaj, SaglayiciHatasi
+from core.model.gemini_saglayici import GeminiSaglayici
+from core.model.saglayici import Mesaj, SaglayiciHatasi
 
 
 def hata(kod):

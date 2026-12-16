@@ -2,9 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core import dosya_okuyucu
-from core.dosya_okuyucu import DosyaHatasi
-from core.parcalama import etiket
+from core.dosya import dosya_okuyucu
+from core.dosya.dosya_okuyucu import DosyaHatasi
+from core.dosya.parcalama import etiket
 
 try:
     import pypdf  # noqa: F401

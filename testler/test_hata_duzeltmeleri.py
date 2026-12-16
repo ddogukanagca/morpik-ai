@@ -8,15 +8,17 @@ from pathlib import Path
 from unittest import mock
 
 import ayarlar
-from core import dosya_okuyucu, gommeleme, iz_gunlugu, token_istatistik, veritabani
-from core.arama import AramaMotoru
-from core.gemini_gomme import GeminiGomme
-from core.gemini_saglayici import GeminiSaglayici
-from core.gomme import GommeHatasi, baytlara, nokta_carpimi
-from core.metin_isleme import kelimelere_ayir
-from core.parcalama import Kesit, satirlari_parcala
-from core.saglayici import Parca, SaglayiciHatasi, SohbetSaglayici
-from core.sohbet import Sohbet
+from core import iz_gunlugu, token_istatistik, veritabani
+from core.arama import gommeleme
+from core.dosya import dosya_okuyucu
+from core.arama.motor import AramaMotoru
+from core.model.gemini_gomme import GeminiGomme
+from core.model.gemini_saglayici import GeminiSaglayici
+from core.arama.gomme import GommeHatasi, baytlara, nokta_carpimi
+from core.arama.metin_isleme import kelimelere_ayir
+from core.dosya.parcalama import Kesit, satirlari_parcala
+from core.model.saglayici import Parca, SaglayiciHatasi, SohbetSaglayici
+from core.model.sohbet import Sohbet
 from core.veritabani import Depo
 from testler.test_arama import SahteGomme
 

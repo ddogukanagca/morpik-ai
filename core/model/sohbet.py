@@ -3,8 +3,9 @@ import sqlite3
 import time
 
 import ayarlar
-from core import akilli_mod, ara_katman, iz_gunlugu, veritabani
-from core.saglayici import Mesaj, SaglayiciHatasi
+from core import ara_katman, iz_gunlugu, veritabani
+from core.model import akilli_mod
+from core.model.saglayici import Mesaj, SaglayiciHatasi
 
 SISTEM_TALIMATI = (
     "Sen Morpik'sin: kullanıcının masaüstünde yaşayan sevimli bir piksel maskot ve "

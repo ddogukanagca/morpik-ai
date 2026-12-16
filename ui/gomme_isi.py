@@ -2,7 +2,7 @@
 from PySide6.QtCore import QThread
 
 import ayarlar
-from core import gommeleme
+from core.arama import gommeleme
 
 
 class GommeIsi(QThread):

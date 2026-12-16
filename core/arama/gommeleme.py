@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 
 import ayarlar
-from core.gomme import GommeHatasi, baytlara
+from core.arama.gomme import GommeHatasi, baytlara
 
 
 @dataclass

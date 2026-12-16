@@ -1,0 +1,1 @@
+"""Kelime ve anlam araması."""

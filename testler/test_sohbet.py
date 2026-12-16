@@ -3,8 +3,8 @@ import unittest
 from pathlib import Path
 
 from core import ara_katman, iz_gunlugu
-from core.saglayici import Kullanim, Parca, SaglayiciHatasi, SohbetSaglayici
-from core.sohbet import Sohbet
+from core.model.saglayici import Kullanim, Parca, SaglayiciHatasi, SohbetSaglayici
+from core.model.sohbet import Sohbet
 from core.veritabani import Depo
 
 

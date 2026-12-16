@@ -9,13 +9,13 @@ from PySide6.QtWidgets import QApplication
 
 import ayarlar
 from core import iz_gunlugu, token_istatistik
-from core.akilli_mod import AkilliMod
-from core.arama import AramaMotoru
-from core.gemini_gomme import GeminiGomme
-from core.gemini_saglayici import GeminiSaglayici
-from core.gomme import GommeHatasi
-from core.saglayici import SaglayiciHatasi
-from core.sohbet import Sohbet
+from core.model.akilli_mod import AkilliMod
+from core.arama.motor import AramaMotoru
+from core.model.gemini_gomme import GeminiGomme
+from core.model.gemini_saglayici import GeminiSaglayici
+from core.arama.gomme import GommeHatasi
+from core.model.saglayici import SaglayiciHatasi
+from core.model.sohbet import Sohbet
 from core.veritabani import Depo
 from ui.gorunum import yazi_tipini_yukle
 from ui.maskot_penceresi import MaskotPenceresi

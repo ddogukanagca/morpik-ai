@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from core import dosya_okuyucu
+from core.dosya import dosya_okuyucu
 
 
 @dataclass

@@ -2,8 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core import dosya_ekleme
-from core.dosya_okuyucu import DosyaHatasi
+from core.dosya import dosya_ekleme
+from core.dosya.dosya_okuyucu import DosyaHatasi
 from core.veritabani import Depo
 
 

@@ -8,10 +8,10 @@ Anlam araması kullanılamazsa (vektör yok, internet/kota sorunu) kelime aramas
 from dataclasses import dataclass
 
 import ayarlar
-from core import rrf
-from core.bm25 import BM25
-from core.gomme import GommeHatasi, nokta_carpimi, vektore
-from core.metin_isleme import kelimelere_ayir
+from core.arama import rrf
+from core.arama.bm25 import BM25
+from core.arama.gomme import GommeHatasi, nokta_carpimi, vektore
+from core.arama.metin_isleme import kelimelere_ayir
 
 ADAY_SAYISI = 50   # her yöntemden RRF'e girecek en iyi kesit sayısı
 

@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 import ayarlar
-from core import parcalama
+from core.dosya import parcalama
 
 
 class DosyaHatasi(Exception):

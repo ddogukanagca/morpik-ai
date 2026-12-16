@@ -1,9 +1,9 @@
 import math
 import unittest
 
-from core import rrf
-from core.bm25 import BM25
-from core.metin_isleme import kelimelere_ayir, kok, turkce_kucuk
+from core.arama import rrf
+from core.arama.bm25 import BM25
+from core.arama.metin_isleme import kelimelere_ayir, kok, turkce_kucuk
 
 
 class MetinIslemeTesti(unittest.TestCase):

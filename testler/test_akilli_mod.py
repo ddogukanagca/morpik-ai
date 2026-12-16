@@ -4,14 +4,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from core import akilli_mod, gommeleme
-from core.akilli_mod import AkilliMod, arama_sorgusu, atif_numaralari, baglam_kur
-from core.arama import AramaMotoru, Sonuc
-from core.gemini_gomme import GeminiGomme
-from core.gomme import GommeHatasi
-from core.parcalama import Kesit
-from core.saglayici import Mesaj, Parca, SaglayiciHatasi, SohbetSaglayici
-from core.sohbet import Sohbet
+from core.arama import gommeleme
+from core.model import akilli_mod
+from core.model.akilli_mod import AkilliMod, arama_sorgusu, atif_numaralari, baglam_kur
+from core.arama.motor import AramaMotoru, Sonuc
+from core.model.gemini_gomme import GeminiGomme
+from core.arama.gomme import GommeHatasi
+from core.dosya.parcalama import Kesit
+from core.model.saglayici import Mesaj, Parca, SaglayiciHatasi, SohbetSaglayici
+from core.model.sohbet import Sohbet
 from core.veritabani import Depo
 from testler.test_arama import SahteGomme
 

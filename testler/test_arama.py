@@ -3,10 +3,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core import gommeleme
-from core.arama import AramaMotoru
-from core.gomme import GommeHatasi, GommeSaglayici, baytlara, normallestir, nokta_carpimi, vektore
-from core.parcalama import Kesit
+from core.arama import gommeleme
+from core.arama.motor import AramaMotoru
+from core.arama.gomme import GommeHatasi, GommeSaglayici, baytlara, normallestir, nokta_carpimi, vektore
+from core.dosya.parcalama import Kesit
 from core.veritabani import Depo
 
 

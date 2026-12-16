@@ -10,9 +10,9 @@ import time
 from functools import wraps
 from pathlib import Path
 
-from core.akilli_mod import Kaynak
-from core.parcalama import Kesit
-from core.saglayici import Mesaj
+from core.model.akilli_mod import Kaynak
+from core.dosya.parcalama import Kesit
+from core.model.saglayici import Mesaj
 
 SURUM = 4
 VARSAYILAN_ALAN = "Genel Sohbet"

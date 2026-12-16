@@ -11,11 +11,11 @@ import argparse
 import sys
 
 import ayarlar
-from core import gommeleme
-from core.arama import AramaMotoru
-from core.gemini_gomme import GeminiGomme
-from core.gomme import GommeHatasi
-from core.parcalama import etiket
+from core.arama import gommeleme
+from core.arama.motor import AramaMotoru
+from core.model.gemini_gomme import GeminiGomme
+from core.arama.gomme import GommeHatasi
+from core.dosya.parcalama import etiket
 from core.veritabani import Depo
 
 
@@ -49,8 +49,8 @@ def main():
         return
 
     if a.ekle:
-        from core import dosya_ekleme
-        from core.dosya_okuyucu import DosyaHatasi
+        from core.dosya import dosya_ekleme
+        from core.dosya.dosya_okuyucu import DosyaHatasi
         for yol in a.ekle:
             try:
                 _yaz(dosya_ekleme.mesaj(dosya_ekleme.dosya_ekle(depo, alan, yol)))

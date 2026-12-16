@@ -9,9 +9,9 @@ import re
 from dataclasses import dataclass, field
 
 import ayarlar
-from core.arama import AramaBilgisi
-from core.metin_isleme import kelimelere_ayir, turkce_kucuk
-from core.parcalama import etiket
+from core.arama.motor import AramaBilgisi
+from core.arama.metin_isleme import kelimelere_ayir, turkce_kucuk
+from core.dosya.parcalama import etiket
 
 # Sistem talimatına yalnız dosya parçası eklendiğinde eklenir.
 EK_TALIMAT = (

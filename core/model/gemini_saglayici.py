@@ -5,7 +5,7 @@ from google import genai
 from google.genai import errors, types
 
 import ayarlar
-from core.saglayici import Kullanim, Parca, SaglayiciHatasi, SohbetSaglayici
+from core.model.saglayici import Kullanim, Parca, SaglayiciHatasi, SohbetSaglayici
 
 
 class GeminiSaglayici(SohbetSaglayici):

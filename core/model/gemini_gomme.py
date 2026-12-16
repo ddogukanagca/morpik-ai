@@ -5,7 +5,7 @@ from google import genai
 from google.genai import errors, types
 
 import ayarlar
-from core.gomme import GommeHatasi, GommeSaglayici, normallestir
+from core.arama.gomme import GommeHatasi, GommeSaglayici, normallestir
 
 _GOREV = {"belge": "RETRIEVAL_DOCUMENT", "sorgu": "RETRIEVAL_QUERY"}
 

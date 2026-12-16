@@ -10,8 +10,10 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QInputDialog
                                QListWidgetItem, QMenu, QPushButton, QTextBrowser, QVBoxLayout, QWidget)
 
 import ayarlar
-from core import akilli_mod, dosya_ekleme, dosya_okuyucu, gommeleme
-from core.dosya_okuyucu import DosyaHatasi
+from core.arama import gommeleme
+from core.dosya import dosya_ekleme, dosya_okuyucu
+from core.model import akilli_mod
+from core.dosya.dosya_okuyucu import DosyaHatasi
 from ui.acilir_metin import AcilirMetin
 from ui.gomme_isi import GommeIsi
 from ui.gorunum import ikon
