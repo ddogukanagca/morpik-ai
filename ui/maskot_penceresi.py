@@ -4,12 +4,13 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter
 from PySide6.QtWidgets import QMenu, QWidget
 
 import ayarlar
-from core import konum_kaydi, piksel_resim
+from core import cubuk, konum_kaydi, piksel_resim
 
 
 class MaskotPenceresi(QWidget):
     # Sinyal = "bir şey oldu" haberi. Faz 3'te sohbet penceresi bunu dinleyecek.
     sohbet_istendi = Signal()
+    detay_istendi = Signal()    # çubuğa tıklandı: token ayrıntıları açılsın
     kapat_istendi = Signal()
 
     def __init__(self):
@@ -25,7 +26,11 @@ class MaskotPenceresi(QWidget):
 
         self._olcek = ayarlar.MASKOT_OLCEK
         gen, yuk, self._kareler = piksel_resim.svg_oku(ayarlar.MASKOT_SVG)
-        self.setFixedSize(gen * self._olcek, yuk * self._olcek)
+        self._resim_genisligi = gen * self._olcek   # çubuk bunun sağında durur
+        # Pencere, maskot + elindeki çubuk için biraz daha geniştir.
+        self.setFixedSize((gen + ayarlar.CUBUK_GENISLIK_BIRIM) * self._olcek, yuk * self._olcek)
+        self._cubuk_rengi = cubuk.cubuk_rengi(0)
+        self._basilan_x = 0
 
         self._basilan_nokta = None   # fareye basıldığı an ekrandaki yer
         self._pencere_baslangic = None
@@ -41,12 +46,29 @@ class MaskotPenceresi(QWidget):
         o = self._olcek
         for x, y, w, h, renk in self._kareler:
             boyaci.fillRect(QRect(x * o, y * o, w * o, h * o), QColor(renk))
+        self._cubugu_ciz(boyaci, o)
+
+    def _cubugu_ciz(self, boyaci, o):
+        """Maskotun sağ elinin yanında küçük, düz renkli dikey çubuk.
+        Morpik'in kendi pikselleri değişmez; çubuk yalnızca renk değiştirir."""
+        sol = self._resim_genisligi // o          # çubuğun başladığı birim (maskot 16 birim)
+        genislik, yukseklik = ayarlar.CUBUK_GENISLIK_BIRIM, ayarlar.CUBUK_YUKSEKLIK_BIRIM
+        ust = 4                                   # eli hizasında (el 7-9. satırlarda)
+        boyaci.fillRect(QRect(sol * o, ust * o, genislik * o, yukseklik * o), QColor("#2A1240"))  # çerçeve
+        boyaci.fillRect(QRect((sol + 1) * o, (ust + 1) * o, (genislik - 2) * o, (yukseklik - 2) * o),
+                        QColor(self._cubuk_rengi))
+
+    def cubuk_oranini_ayarla(self, oran):
+        """Token çubuğunun rengini kullanım oranına (0-1) göre günceller."""
+        self._cubuk_rengi = cubuk.cubuk_rengi(oran)
+        self.update()
 
     # ---------- Fare: tık mı, sürükleme mi? ----------
     def mousePressEvent(self, olay):
         if olay.button() == Qt.LeftButton:
             self._basilan_nokta = olay.globalPosition().toPoint()
             self._pencere_baslangic = self.pos()
+            self._basilan_x = olay.position().x()
             self._surukleniyor = False
 
     def mouseMoveEvent(self, olay):
@@ -57,13 +79,21 @@ class MaskotPenceresi(QWidget):
         if not self._surukleniyor and fark.manhattanLength() >= ayarlar.SURUKLEME_ESIGI:
             self._surukleniyor = True
         if self._surukleniyor:
-            self.move(self._pencere_baslangic + fark)
+            hedef = self._pencere_baslangic + fark
+            # Fare nereye giderse gitsin maskot ekranın içinde kalır.
+            # Fare hangi ekrandaysa (birden fazla monitör olabilir) o ekrana sığdırılır.
+            ekran = QGuiApplication.screenAt(olay.globalPosition().toPoint())
+            alan = self.ekran_alani(ekran)
+            x, y = konum_kaydi.ekrana_sigdir(hedef.x(), hedef.y(), self.width(), self.height(), alan)
+            self.move(x, y)
 
     def mouseReleaseEvent(self, olay):
         if olay.button() != Qt.LeftButton or self._basilan_nokta is None:
             return
         if self._surukleniyor:
             self._konumu_kaydet()
+        elif self._basilan_x >= self._resim_genisligi:
+            self.detay_istendi.emit()      # çubuğa tıklandı
         else:
             self._ziplama()
             self.sohbet_istendi.emit()
@@ -100,18 +130,26 @@ class MaskotPenceresi(QWidget):
         self.show()  # bayrak değişince pencerenin yeniden gösterilmesi gerekir
 
     # ---------- Konum ----------
-    def _ekran_alani(self):
-        ekran = QGuiApplication.primaryScreen().availableGeometry()
-        return ekran.x(), ekran.y(), ekran.width(), ekran.height()
+    def ekran_alani(self, ekran=None):
+        """Ekranın kullanılabilir alanı (görev çubuğu hariç).
+        Ekran verilmezse maskotun şu an bulunduğu ekran (birden fazla monitör olabilir)."""
+        ekran = ekran or self.screen() or QGuiApplication.primaryScreen()
+        alan = ekran.availableGeometry()
+        return alan.x(), alan.y(), alan.width(), alan.height()
 
     def _varsayilan_konum(self):
         """Ekranın sağ alt köşesi (görev çubuğunun üstü)."""
-        sol, ust, gen, yuk = self._ekran_alani()
+        sol, ust, gen, yuk = self.ekran_alani()
         return sol + gen - self.width() - 24, ust + yuk - self.height() - 24
 
     def _konumu_yukle(self):
-        kayit = konum_kaydi.oku(ayarlar.KONUM_DOSYASI) or self._varsayilan_konum()
-        x, y = konum_kaydi.ekrana_sigdir(*kayit, self.width(), self.height(), self._ekran_alani())
+        kayit = konum_kaydi.oku(ayarlar.KONUM_DOSYASI)
+        # Kayıtlı yer hangi ekranın içindeyse maskot o ekranda açılır (ikinci monitör dahil).
+        # O monitör artık takılı değilse ana ekranın sağ altına döner.
+        ekran = QGuiApplication.screenAt(QPoint(*kayit)) if kayit else None
+        if ekran is None:
+            kayit, ekran = self._varsayilan_konum(), QGuiApplication.primaryScreen()
+        x, y = konum_kaydi.ekrana_sigdir(*kayit, self.width(), self.height(), self.ekran_alani(ekran))
         self.move(x, y)
 
     def _konumu_kaydet(self):

@@ -1,5 +1,5 @@
 # Kurulum: py -m pip install -r requirements.txt
-# Paketler, kullanılacakları fazda eklenir:
 PySide6          # Faz 2: pencere ve arayüz
-#   Faz 3: google-genai
-#   Faz 5: pypdf, python-docx
+google-genai     # Faz 3: Gemini
+pypdf            # Faz 5: PDF okuma
+python-docx      # Faz 5: Word okuma

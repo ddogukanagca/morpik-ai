@@ -7,11 +7,17 @@ VERI_KLASORU = KLASOR / "veri"          # veritabanı ve kişisel dosyalar (GitH
 VERITABANI = VERI_KLASORU / "morpik.db"
 IZ_GUNLUGU = VERI_KLASORU / "iz.jsonl"  # her model çağrısının süre/token kaydı
 MASKOT_SVG = KLASOR / "varliklar" / "morpik.svg"
+IKON_KLASORU = KLASOR / "varliklar" / "ikonlar"        # Google Material Symbols (Apache 2.0)
+YAZI_TIPI_DOSYASI = KLASOR / "varliklar" / "yazi" / "Lexend-Regular.ttf"  # OFL lisanslı
+YAZI_TIPI_ADI = "Lexend"
+YAZI_BOYUTU = 10
 
 # --- Yapay zeka modelleri (adlar sık değişir, kodun içine gömülmez) ---
 SAGLAYICI = "gemini"                    # ileride "ollama" da olacak
-SOHBET_MODELI = "gemini-2.5-flash"      # Faz 3'te güncel adı doğrulanacak
-EMBEDDING_MODELI = "gemini-embedding-001"  # Faz 6'da güncel adı doğrulanacak
+SOHBET_MODELI = "gemini-3.5-flash"      # 2026-12-15'te list_models ile doğrulandı, ücretsiz katmanda cevap verdi
+ISTEK_ZAMAN_ASIMI_SN = 45               # Gemini bu sürede yanıt vermezse vazgeç
+YENIDEN_DENEME_BEKLEME_SN = (2, 5)      # Google "yoğun" (503) derse: 2 sn, sonra 5 sn bekleyip dene
+EMBEDDING_MODELI ="gemini-embedding-001"  # listede var (2026-12-15); Faz 6'da denenecek
 
 # --- Maskot ---
 MASKOT_GENISLIK_PIKSEL = 16
@@ -20,8 +26,34 @@ MASKOT_OLCEK = 3                        # tam sayı: 16x13 -> 48x39 (uygulama si
 KONUM_DOSYASI = VERI_KLASORU / "konum.json"  # maskotun son yeri
 SURUKLEME_ESIGI = 5                     # bu kadar pikselden az kıpırdarsa "tık" sayılır
 
+# --- Token çubuğu ---
+# Google ücretsiz katmandaki günlük sınırı bize bildirmez; bu sayı TAHMİNİDİR. Gerçek sınırı
+# öğrenince (ya da kota hatası alınca) buradan değiştir.
+GUNLUK_TOKEN_BUTCESI = 250_000
+# Çubuk içi dolmaz; çubuğun KENDİ RENGİ kullanıma göre değişir.
+CUBUK_SARI_ESIGI = 0.5                  # kullanım %50'yi geçince sarı
+CUBUK_KIRMIZI_ESIGI = 0.8               # %80'i geçince kırmızı
+RENK_CUBUK_GRI = "#6B6B7A"              # hiç kullanılmadı
+RENK_CUBUK_YESIL = "#4CAF6A"
+RENK_CUBUK_SARI = "#E5C03A"
+RENK_CUBUK_KIRMIZI = "#E5484D"
+CUBUK_GENISLIK_BIRIM = 3                # maskotun sağındaki çubuk, piksel birimiyle (resim 16 birim)
+CUBUK_YUKSEKLIK_BIRIM = 7
+
 # --- Arama ---
+ARAMA_KOK_UZUNLUGU = 5                  # Türkçe ekleri budamak için kelimenin ilk 5 harfi (işlemler -> işlem)
+BM25_K1 = 1.5                           # kelime tekrarının etkisi (yüksek = tekrar daha çok sayılır)
+BM25_B = 0.75                           # uzun parçaları ne kadar cezalandıracağı (0 = hiç, 1 = tam)
+RRF_K = 60                              # RRF'in "sıra yumuşatma" sayısı (literatürdeki standart değer)
+ARAMA_SONUC_SAYISI = 5
+GOMME_BOYUTU = 768                      # her kesit için kaç sayılık anlam vektörü
+GOMME_TOPLU = 50                        # tek istekte en fazla kaç kesit gömülür
 PARCA_BOYUTU = 800                      # bir parçanın yaklaşık karakter sayısı
+PARCA_UST_USTE_SATIR = 2                # ardışık parçalar bu kadar satır ortak taşır (bağlam kopmasın)
+MAKS_DOSYA_MB = 20                      # bundan büyük dosya reddedilir
+METIN_UZANTILARI = {".txt", ".md"}
+KOD_UZANTILARI = {".py", ".js", ".ts", ".c", ".h", ".cpp", ".java", ".cs", ".html", ".css", ".sql",
+                  ".json", ".sh", ".go", ".rs", ".php", ".kt", ".yml", ".yaml"}
 ARAMA_ESIGI = 0.0                       # zayıf sonuçlarda normal sohbete dön (Faz 6'da ayarlanır)
 
 # --- Renkler (bu projeye özel palet) ---

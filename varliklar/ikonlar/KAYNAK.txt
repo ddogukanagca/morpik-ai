@@ -1,0 +1,4 @@
+Bu klasördeki ikonlar Google Material Symbols setindendir (Outlined, 24px).
+Kaynak: https://github.com/google/material-design-icons (symbols/web)
+Lisans: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+Dosyalar: history.svg, add.svg, delete.svg, send.svg, attach_file.svg

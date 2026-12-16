@@ -1,22 +1,75 @@
 """Başlangıç noktası: parçaları birbirine bağlar, iş yapmaz."""
 import sys
+from datetime import datetime
 
+from PySide6.QtCore import QPoint
 from PySide6.QtWidgets import QApplication
 
+import ayarlar
+from core import iz_gunlugu, token_istatistik
+from core.gemini_saglayici import GeminiSaglayici
+from core.saglayici import SaglayiciHatasi
+from core.sohbet import Sohbet
+from core.veritabani import Depo
+from ui.gorunum import yazi_tipini_yukle
 from ui.maskot_penceresi import MaskotPenceresi
+from ui.sohbet_balonu import SohbetBalonu
+from ui.token_cubugu import TokenDetay
 from ui.tepsi import tepsi_olustur
+
+
+def sohbeti_hazirla():
+    """Sağlayıcıyı kurar. Anahtar yoksa çökmez; balon hatayı gösterir."""
+    try:
+        return Sohbet(GeminiSaglayici(), depo=Depo(ayarlar.VERITABANI)), None
+    except SaglayiciHatasi as e:
+        return None, str(e)
 
 
 def main():
     uygulama = QApplication(sys.argv)
     # Maskot gizlenince pencere kalmaz; yine de tepsi simgesi uygulamayı açık tutar.
     uygulama.setQuitOnLastWindowClosed(False)
+    yazi_tipini_yukle(uygulama)   # Lexend; dosya yoksa sistem yazı tipi kalır
+    oturum_baslangici = datetime.now().replace(microsecond=0)
 
     maskot = MaskotPenceresi()
     tepsi = tepsi_olustur(maskot, uygulama)  # değişkende tutulmazsa silinir
+    sohbet, hata = sohbeti_hazirla()
+    balon = SohbetBalonu(sohbet, hata)
+    ekran_cubugu = balon.cubuk   # balonun içinde, Gönder butonunun yanında
+    detay = TokenDetay()
+
+    def token_ozeti():
+        return token_istatistik.ozet(
+            iz_gunlugu.oku(ayarlar.IZ_GUNLUGU), datetime.now(), oturum_baslangici,
+            ayarlar.GUNLUK_TOKEN_BUTCESI,
+        )
+
+    def cubuklari_yenile():
+        oran = token_ozeti()["oran"]
+        maskot.cubuk_oranini_ayarla(oran)
+        ekran_cubugu.oran_ayarla(oran)
+
+    def detay_ac(kaynak):
+        """Ayrıntı penceresini çubuğun yanında açar; çubuk hangi ekrandaysa o ekranın içinde kalır
+        (köşedeyse içeri kayar)."""
+        detay.goster(
+            token_ozeti(),
+            kaynak.mapToGlobal(QPoint(kaynak.width() + 6, 0)),
+            maskot.ekran_alani(kaynak.screen()),
+        )
+
+    def balon_ac_kapat():
+        balon.ac_kapat(maskot, maskot.ekran_alani())
+
     maskot.kapat_istendi.connect(uygulama.quit)
-    # Faz 2'de sohbet yok; tık algılanınca terminale yazarız. Faz 3'te baloncuk bağlanacak.
-    maskot.sohbet_istendi.connect(lambda: print("Sohbet istendi (Faz 3'te baloncuk açılacak)"))
+    maskot.sohbet_istendi.connect(balon_ac_kapat)
+    maskot.detay_istendi.connect(lambda: detay_ac(maskot))
+    ekran_cubugu.tiklandi.connect(lambda: detay_ac(ekran_cubugu))
+    balon.cevap_bitti.connect(cubuklari_yenile)
+
+    cubuklari_yenile()   # önceki oturumlardan bugün harcanan token baştan görünsün
     maskot.show()
 
     sys.exit(uygulama.exec())

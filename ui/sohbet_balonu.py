@@ -1,0 +1,377 @@
+"""Sohbet balonu: mesaj yazılan, cevabın parça parça aktığı koyu pencere.
+Solda açılıp kapanan bir geçmiş paneli vardır (çalışma alanları ve eski sohbetler)."""
+from pathlib import Path
+
+from PySide6.QtCore import QThread, Qt, Signal
+from PySide6.QtGui import QTextCursor
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMenu, QPushButton, QTextEdit, QVBoxLayout, QWidget)
+
+import ayarlar
+from core import dosya_ekleme, dosya_okuyucu
+from core.dosya_okuyucu import DosyaHatasi
+from ui.gorunum import ikon
+from ui.token_cubugu import EkranCubugu
+
+PANEL_GENISLIGI = 190
+
+
+class CevapIsi(QThread):
+    """Modelden cevap beklemek saniyeler sürer. Bunu ana (ekran) iş parçacığında yapsaydık
+    pencere donardı. O yüzden ayrı bir iş parçacığında (thread) çalışır, parçaları sinyalle yollar."""
+    parca_geldi = Signal(str)
+
+    def __init__(self, sohbet, metin):
+        super().__init__()
+        self._sohbet = sohbet
+        self._metin = metin
+
+    def run(self):
+        for parca in self._sohbet.gonder(self._metin):
+            self.parca_geldi.emit(parca)
+
+
+class DosyaIsi(QThread):
+    """Büyük bir PDF okumak birkaç saniye sürebilir; pencere donmasın diye ayrı iş parçacığında çalışır."""
+    sonuc_geldi = Signal(str)
+
+    def __init__(self, depo, alan_id, yollar):
+        super().__init__()
+        self._depo, self._alan_id, self._yollar = depo, alan_id, yollar
+
+    def run(self):
+        for yol in self._yollar:
+            try:
+                s = dosya_ekleme.dosya_ekle(self._depo, self._alan_id, yol)
+                self.sonuc_geldi.emit(dosya_ekleme.mesaj(s))
+            except DosyaHatasi as e:
+                self.sonuc_geldi.emit(str(e))
+            except Exception as e:  # beklenmedik bir şey olsa da uygulama çökmesin
+                self.sonuc_geldi.emit(f"{Path(yol).name} eklenemedi ({type(e).__name__}).")
+
+
+STIL = f"""
+QWidget#balon {{ background: {ayarlar.RENK_ZEMIN}; border: 2px solid {ayarlar.RENK_VURGU}; }}
+QTextEdit, QLineEdit, QListWidget, QComboBox {{
+    background: {ayarlar.RENK_YUZEY}; color: #ECE8F5; border: none; padding: 6px;
+    selection-background-color: {ayarlar.RENK_VURGU};
+}}
+QListWidget::item {{ padding: 6px; }}
+QListWidget::item:selected {{ background: {ayarlar.RENK_VURGU}; color: white; }}
+QComboBox QAbstractItemView {{ background: {ayarlar.RENK_YUZEY}; color: #ECE8F5; }}
+QLabel {{ color: {ayarlar.RENK_VURGU_ACIK}; }}
+QPushButton {{ background: {ayarlar.RENK_VURGU}; color: white; border: none; padding: 6px 12px; }}
+QPushButton:hover {{ background: {ayarlar.RENK_VURGU_ACIK}; color: {ayarlar.RENK_ZEMIN}; }}
+QPushButton:disabled {{ background: {ayarlar.RENK_YUZEY}; color: #777; }}
+QPushButton#duz {{ background: {ayarlar.RENK_YUZEY}; }}
+QPushButton#duz:hover {{ background: {ayarlar.RENK_VURGU}; color: white; }}
+QMenu {{ background: {ayarlar.RENK_YUZEY}; color: #ECE8F5; }}
+QMenu::item:selected {{ background: {ayarlar.RENK_VURGU}; }}
+"""
+
+
+class SohbetBalonu(QWidget):
+    cevap_bitti = Signal()   # token çubuğu bunu duyunca kendini yeniler
+    kapandi = Signal()
+
+    def __init__(self, sohbet=None, baslangic_hatasi=None):
+        super().__init__()
+        self.setObjectName("balon")
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint)
+        self.setStyleSheet(STIL)
+        self.resize(380, 420)   # içerik en az ~362 piksel ister; bundan küçük yazılırsa Qt kendisi büyütür
+        self._sohbet = sohbet
+        self._is = None
+        self._panel_acik = False
+
+        # ---------- Sağ taraf: yazışma ----------
+        self._panel_dugmesi = QPushButton(ikon("history"), "")
+        self._panel_dugmesi.setToolTip("Sohbet geçmişi")
+        self._panel_dugmesi.setObjectName("duz")
+        self._panel_dugmesi.clicked.connect(self.paneli_ac_kapat)
+        self._gecmis = QTextEdit()
+        self._gecmis.setReadOnly(True)
+        self._durum = QLabel("")
+        self._giris = QLineEdit()
+        self._giris.setPlaceholderText("Morpik'e bir şey yaz…")
+        self._giris.returnPressed.connect(self._gonder)
+        self._buton = QPushButton(ikon("send", "#FFFFFF"), "")
+        self._buton.setToolTip("Gönder")
+        self._buton.clicked.connect(self._gonder)
+        self.cubuk = EkranCubugu()   # token çubuğu: Gönder butonunun hemen yanında
+
+        alt = QHBoxLayout()
+        alt.addWidget(self._giris)
+        alt.addWidget(self._buton)
+        alt.addWidget(self.cubuk, 0, Qt.AlignVCenter)
+        sag = QVBoxLayout()
+        sag.addWidget(self._panel_dugmesi, 0, Qt.AlignLeft)
+        sag.addWidget(self._gecmis)
+        sag.addWidget(self._durum)
+        sag.addLayout(alt)
+
+        # ---------- Sol taraf: geçmiş paneli (başta gizli) ----------
+        self._panel = QWidget()
+        self._panel.setFixedWidth(PANEL_GENISLIGI)
+        self._alan_secici = QComboBox()
+        self._alan_secici.currentIndexChanged.connect(self._alan_degisti)
+        self._alan_ekle_dugmesi = QPushButton(ikon("add"), "")
+        self._alan_ekle_dugmesi.setToolTip("Yeni çalışma alanı")
+        self._alan_ekle_dugmesi.setObjectName("duz")
+        self._alan_ekle_dugmesi.clicked.connect(self._alan_ekle)
+        self._yeni_dugmesi = QPushButton(ikon("add", "#FFFFFF"), " Yeni sohbet")
+        self._yeni_dugmesi.clicked.connect(self._yeni_sohbet)
+        self._liste = QListWidget()
+        self._liste.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._liste.setTextElideMode(Qt.ElideRight)   # uzun başlık "…" ile kısalır
+        self._liste.itemClicked.connect(self._sohbet_secildi)
+        self._liste.setContextMenuPolicy(Qt.CustomContextMenu)
+        self._liste.customContextMenuRequested.connect(self._liste_menusu)
+        alan_satiri = QHBoxLayout()
+        alan_satiri.addWidget(self._alan_secici, 1)
+        alan_satiri.addWidget(self._alan_ekle_dugmesi)
+        sol = QVBoxLayout(self._panel)
+        sol.setContentsMargins(0, 0, 0, 0)
+        sol.addLayout(alan_satiri)
+        sol.addWidget(self._yeni_dugmesi)
+        sol.addWidget(self._liste, 3)
+        self._dosya_dugmesi = QPushButton(ikon("attach_file", "#FFFFFF"), " Dosya ekle")
+        self._dosya_dugmesi.setToolTip("PDF, Word, metin ya da kod dosyası ekle (sürükleyip bırakabilirsin)")
+        self._dosya_dugmesi.clicked.connect(self._dosya_sec)
+        self._dosya_listesi = QListWidget()
+        self._dosya_listesi.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._dosya_listesi.setTextElideMode(Qt.ElideRight)
+        self._dosya_listesi.setContextMenuPolicy(Qt.CustomContextMenu)
+        self._dosya_listesi.customContextMenuRequested.connect(self._dosya_menusu)
+        sol.addWidget(self._dosya_dugmesi)
+        sol.addWidget(self._dosya_listesi, 2)
+        self._panel.hide()
+        self.setAcceptDrops(True)   # dosyayı balonun üzerine sürükleyip bırakabilmek için
+        self._dosya_isi = None
+
+        duzen = QHBoxLayout(self)
+        duzen.addWidget(self._panel)
+        duzen.addLayout(sag, 1)
+
+        self._depo = getattr(sohbet, "depo", None)
+        if self._depo is None:
+            self._panel_dugmesi.hide()   # veritabanı yoksa geçmiş paneli de yok
+        if baslangic_hatasi:
+            self._yaz(f"[{baslangic_hatasi}]\n")
+            self._giris.setEnabled(False)
+            self._buton.setEnabled(False)
+
+    # ---------- Gösterme ----------
+    def maskotun_yanina_ac(self, maskot, ekran_alani):
+        """Balonu maskotun üstüne (sığmazsa altına) yerleştirir, ekran dışına taşırmaz."""
+        sol, ust, gen, yuk = ekran_alani
+        x = maskot.x() + maskot.width() - self.width()
+        y = maskot.y() - self.height() - 8
+        if y < ust:
+            y = maskot.y() + maskot.height() + 8
+        x = max(sol, min(x, sol + gen - self.width()))
+        y = max(ust, min(y, ust + yuk - self.height()))
+        self.move(x, y)
+        self.show()
+        self.activateWindow()
+        self._giris.setFocus()
+
+    def ac_kapat(self, maskot, ekran_alani):
+        if self.isVisible():
+            self.hide()
+        else:
+            self.maskotun_yanina_ac(maskot, ekran_alani)
+
+    # ---------- Geçmiş paneli ----------
+    def paneli_ac_kapat(self):
+        """Paneli açar/kapatır. Balonun SAĞ kenarı yerinde kalır, sol tarafa doğru büyür."""
+        self._panel_acik = not self._panel_acik
+        if self._panel_acik:
+            self._kapali_genislik = self.width()      # kapanınca tam bu genişliğe döneriz
+            self._panel.show()
+            self._alanlari_yukle()
+            self._liste_yenile()
+            self.resize(self._kapali_genislik + PANEL_GENISLIGI + 12, self.height())
+            self.move(self.x() - (self.width() - self._kapali_genislik), self.y())  # sağ kenar sabit
+            self._ekrana_sigdir()
+        else:
+            self._panel.hide()
+            fark = self.width() - self._kapali_genislik
+            self.resize(self._kapali_genislik, self.height())
+            self.move(self.x() + fark, self.y())
+
+    def _ekrana_sigdir(self):
+        ekran = self.screen().availableGeometry()
+        x = max(ekran.left(), min(self.x(), ekran.right() - self.width() + 1))
+        self.move(x, self.y())
+
+    def _alanlari_yukle(self):
+        self._alan_secici.blockSignals(True)   # doldururken "seçim değişti" tetiklenmesin
+        self._alan_secici.clear()
+        for alan in self._depo.alanlari_listele():
+            self._alan_secici.addItem(alan["ad"], alan["id"])
+        self._alan_secici.setCurrentIndex(self._alan_secici.findData(self._sohbet.alan_id))
+        self._alan_secici.blockSignals(False)
+
+    def _liste_yenile(self):
+        self._dosya_listesini_yenile()
+        self._liste.clear()
+        for s in self._depo.sohbetleri_listele(self._sohbet.alan_id):
+            oge = QListWidgetItem(s["baslik"])
+            oge.setData(Qt.UserRole, s["id"])
+            self._liste.addItem(oge)
+            if s["id"] == self._sohbet.sohbet_id:
+                self._liste.setCurrentItem(oge)
+
+    def _dosya_listesini_yenile(self):
+        self._dosya_listesi.clear()
+        for d in self._depo.dosyalari_listele(self._sohbet.alan_id):
+            oge = QListWidgetItem(f"{d['ad']}  ({d['kesit_sayisi']} parça)")
+            oge.setData(Qt.UserRole, d["id"])
+            oge.setToolTip(d["ad"])
+            self._dosya_listesi.addItem(oge)
+
+    def _mesgul(self):
+        return bool(self._is and self._is.isRunning())
+
+    def _alan_degisti(self, _):
+        if self._mesgul():
+            return
+        self._sohbet.yeni_sohbet(self._alan_secici.currentData())
+        self._gecmis.clear()
+        self._liste_yenile()
+
+    def _alan_ekle(self):
+        # Balon "her zaman üstte" olduğu için normal bir pencere onun ARKASINDA açılıp kalıyordu
+        # (ve kapanana kadar hiçbir şeye basılamıyordu). Pencereyi de "üstte" yapıyoruz.
+        pencere = QInputDialog(self)
+        pencere.setWindowTitle("Yeni çalışma alanı")
+        pencere.setLabelText("Alanın adı:")
+        pencere.setOkButtonText("Ekle")
+        pencere.setCancelButtonText("Vazgeç")
+        pencere.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+        tamam = pencere.exec()
+        ad = pencere.textValue()
+        if tamam and ad.strip():
+            try:
+                yeni = self._depo.alan_ekle(ad)
+            except Exception:
+                self._durum.setText("Bu adda bir alan zaten var.")
+                return
+            self._sohbet.yeni_sohbet(yeni)
+            self._gecmis.clear()
+            self._alanlari_yukle()
+            self._liste_yenile()
+
+    def _yeni_sohbet(self):
+        if self._mesgul():
+            return
+        self._sohbet.yeni_sohbet()
+        self._gecmis.clear()
+        self._liste.clearSelection()
+        self._giris.setFocus()
+
+    def _sohbet_secildi(self, oge):
+        if self._mesgul():
+            return
+        mesajlar = self._sohbet.ac(oge.data(Qt.UserRole))
+        self._gecmis.clear()
+        for m in mesajlar:
+            self._yaz(f"\nSen: {m.metin}\n" if m.rol == "user" else f"Morpik: {m.metin}\n")
+
+    def _liste_menusu(self, nokta):
+        oge = self._liste.itemAt(nokta)
+        if not oge or self._mesgul():
+            return
+        menu = QMenu(self)
+        menu.addAction(ikon("delete"), "Sohbeti sil", lambda: self._sohbet_sil(oge))
+        menu.exec(self._liste.mapToGlobal(nokta))
+
+    def _sohbet_sil(self, oge):
+        sohbet_id = oge.data(Qt.UserRole)
+        self._depo.sohbet_sil(sohbet_id)
+        if sohbet_id == self._sohbet.sohbet_id:   # açık olanı sildiysek boş sohbete geç
+            self._sohbet.yeni_sohbet()
+            self._gecmis.clear()
+        self._liste_yenile()
+
+    # ---------- Dosyalar ----------
+    def _dosya_sec(self):
+        uzantilar = " ".join(f"*{u}" for u in sorted(dosya_okuyucu.desteklenen_uzantilar()))
+        yollar, _ = QFileDialog.getOpenFileNames(self, "Dosya ekle", "", f"Desteklenen dosyalar ({uzantilar})")
+        if yollar:
+            self._dosyalari_ekle(yollar)
+
+    def _dosyalari_ekle(self, yollar):
+        if self._depo is None or (self._dosya_isi and self._dosya_isi.isRunning()):
+            return
+        self._durum.setText("Dosya okunuyor…")
+        self._dosya_isi = DosyaIsi(self._depo, self._sohbet.alan_id, yollar)
+        self._dosya_isi.sonuc_geldi.connect(self._dosya_sonucu)
+        self._dosya_isi.finished.connect(self._dosya_listesini_yenile)
+        self._dosya_isi.start()
+
+    def _dosya_sonucu(self, mesaj):
+        self._durum.setText(mesaj)
+
+    def _dosya_menusu(self, nokta):
+        oge = self._dosya_listesi.itemAt(nokta)
+        if not oge:
+            return
+        menu = QMenu(self)
+        menu.addAction(ikon("delete"), "Dosyayı kaldır", lambda: self._dosya_sil(oge))
+        menu.exec(self._dosya_listesi.mapToGlobal(nokta))
+
+    def _dosya_sil(self, oge):
+        self._depo.dosya_sil(oge.data(Qt.UserRole))
+        self._dosya_listesini_yenile()
+
+    def dragEnterEvent(self, olay):
+        if self._depo is not None and olay.mimeData().hasUrls():
+            olay.acceptProposedAction()
+
+    def dropEvent(self, olay):
+        yollar = [u.toLocalFile() for u in olay.mimeData().urls() if u.isLocalFile()]
+        if yollar:
+            olay.acceptProposedAction()
+            self._dosyalari_ekle(yollar)
+
+    # ---------- Mesaj akışı ----------
+    def _yaz(self, metin):
+        imlec = self._gecmis.textCursor()
+        imlec.movePosition(QTextCursor.End)
+        imlec.insertText(metin)
+        self._gecmis.setTextCursor(imlec)
+        self._gecmis.ensureCursorVisible()
+
+    def _gonder(self):
+        metin = self._giris.text().strip()
+        if not metin or self._sohbet is None or self._mesgul():
+            return
+        self._giris.clear()
+        self._yaz(f"\nSen: {metin}\nMorpik: ")
+        self._giris.setEnabled(False)
+        self._buton.setEnabled(False)
+        self._durum.setText("Morpik düşünüyor…")
+        self._is = CevapIsi(self._sohbet, metin)
+        self._is.parca_geldi.connect(self._parca_geldi)
+        self._is.finished.connect(self._bitti)
+        self._is.start()
+
+    def _parca_geldi(self, parca):
+        self._durum.setText("")
+        self._yaz(parca)
+
+    def _bitti(self):
+        self._yaz("\n")
+        self._durum.setText("")
+        self._giris.setEnabled(True)
+        self._buton.setEnabled(True)
+        self._giris.setFocus()
+        if self._panel_acik:
+            self._liste_yenile()   # yeni açılan sohbet listede görünsün
+        self.cevap_bitti.emit()
+
+    def hideEvent(self, olay):
+        self.kapandi.emit()
+        super().hideEvent(olay)
