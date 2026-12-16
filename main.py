@@ -9,7 +9,11 @@ from PySide6.QtWidgets import QApplication
 
 import ayarlar
 from core import iz_gunlugu, token_istatistik
+from core.akilli_mod import AkilliMod
+from core.arama import AramaMotoru
+from core.gemini_gomme import GeminiGomme
 from core.gemini_saglayici import GeminiSaglayici
+from core.gomme import GommeHatasi
 from core.saglayici import SaglayiciHatasi
 from core.sohbet import Sohbet
 from core.veritabani import Depo
@@ -23,7 +27,13 @@ from ui.tepsi import tepsi_olustur
 def sohbeti_hazirla():
     """Sağlayıcıyı kurar. Anahtar yoksa ya da veritabanı açılmazsa çökmez; balon hatayı gösterir."""
     try:
-        return Sohbet(GeminiSaglayici(), depo=Depo(ayarlar.VERITABANI)), None
+        saglayici = GeminiSaglayici()
+        depo = Depo(ayarlar.VERITABANI)
+        try:
+            gomme = GeminiGomme()
+        except GommeHatasi:
+            gomme = None      # anlam araması olmadan, yalnız kelime aramasıyla çalışır
+        return Sohbet(saglayici, depo=depo, akilli=AkilliMod(AramaMotoru(depo, gomme))), None
     except SaglayiciHatasi as e:
         return None, str(e)
     except (sqlite3.Error, RuntimeError, OSError) as e:

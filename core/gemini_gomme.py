@@ -26,9 +26,14 @@ class GeminiGomme(GommeSaglayici):
     def gom(self, metinler, gorev="belge"):
         if not metinler:
             return []
+        # Soru beklerken kullanıcı ekrana bakıyor: kısa süre, yeniden deneme yok (kelime araması yeter).
+        bekleme, ek = self._bekleme, {}
+        if gorev == "sorgu":
+            bekleme = ()
+            ek["http_options"] = types.HttpOptions(timeout=ayarlar.SORGU_GOMME_ZAMAN_ASIMI_SN * 1000)
         ayar = types.EmbedContentConfig(
-            task_type=_GOREV[gorev], output_dimensionality=self.boyut)
-        for deneme in range(len(self._bekleme) + 1):
+            task_type=_GOREV[gorev], output_dimensionality=self.boyut, **ek)
+        for deneme in range(len(bekleme) + 1):
             try:
                 yanit = self._istemci.models.embed_content(
                     model=self.model, contents=list(metinler), config=ayar)
@@ -39,8 +44,8 @@ class GeminiGomme(GommeSaglayici):
                 return vektorler
             except errors.APIError as e:
                 kod = getattr(e, "code", None)
-                if kod in (500, 503, 504) and deneme < len(self._bekleme):
-                    time.sleep(self._bekleme[deneme])      # Google yoğun: biraz bekleyip yeniden dene
+                if kod in (500, 503, 504) and deneme < len(bekleme):
+                    time.sleep(bekleme[deneme])      # Google yoğun: biraz bekleyip yeniden dene
                     continue
                 raise self._cevir(e) from e
             except GommeHatasi:

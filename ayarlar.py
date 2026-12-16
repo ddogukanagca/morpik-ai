@@ -16,7 +16,8 @@ YAZI_BOYUTU = 10
 # --- Yapay zeka modelleri (adlar sık değişir, kodun içine gömülmez) ---
 SAGLAYICI = "gemini"                    # ileride "ollama" da olacak
 SOHBET_MODELI = "gemini-3.5-flash"      # 2026-12-15'te list_models ile doğrulandı, ücretsiz katmanda cevap verdi
-ISTEK_ZAMAN_ASIMI_SN = 45               # Gemini bu sürede yanıt vermezse vazgeç
+ISTEK_ZAMAN_ASIMI_SN = 45               # vektör isteği bu sürede yanıt vermezse vazgeç
+SOHBET_ZAMAN_ASIMI_SN = 120             # sohbet cevabı yavaş olabiliyor (45 sn yetmedi)
 YENIDEN_DENEME_BEKLEME_SN = (2, 5)      # Google "yoğun" (503) derse: 2 sn, sonra 5 sn bekleyip dene
 EMBEDDING_MODELI ="gemini-embedding-001"  # listede var (2026-12-15); Faz 6'da denenecek
 
@@ -58,6 +59,13 @@ METIN_UZANTILARI = {".txt", ".md"}
 KOD_UZANTILARI = {".py", ".js", ".ts", ".c", ".h", ".cpp", ".java", ".cs", ".html", ".css", ".sql",
                   ".json", ".sh", ".go", ".rs", ".php", ".kt", ".yml", ".yaml"}
 ARAMA_ESIGI = 0.0                       # zayıf sonuçlarda normal sohbete dön (Faz 6'da ayarlanır)
+
+# --- Akıllı mod (Faz 7) ---
+MAKS_BAGLAM_KARAKTER = 4500             # bir soruyla modele en fazla bu kadar dosya yazısı gider
+TAKIP_SORGU_KARAKTER = 300              # takip sorusuna eklenen önceki sorunun en fazla uzunluğu
+SORGU_GOMME_ZAMAN_ASIMI_SN = 12         # soruyu vektöre çevirme gecikirse kelime aramasıyla devam et
+GOMME_SOGUMA_SN = 180                   # gömme kotası dolunca arka planda bu kadar süre tekrar deneme
+GOMME_PARTI_ARASI_MS = 1000             # arka planda iki gömme isteği arasındaki bekleme
 
 # --- Renkler (bu projeye özel palet) ---
 RENK_ZEMIN = "#18181F"

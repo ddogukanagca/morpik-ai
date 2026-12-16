@@ -18,7 +18,7 @@ class GeminiSaglayici(SohbetSaglayici):
             raise SaglayiciHatasi("GEMINI_API_KEY bulunamadı. .env dosyasına anahtarını yaz.")
         # Zaman aşımı: sunucu yanıt vermezse sonsuza kadar bekleme.
         self._istemci = genai.Client(
-            api_key=anahtar, http_options=types.HttpOptions(timeout=ayarlar.ISTEK_ZAMAN_ASIMI_SN * 1000)
+            api_key=anahtar, http_options=types.HttpOptions(timeout=ayarlar.SOHBET_ZAMAN_ASIMI_SN * 1000)
         )
         self._bekleme = bekleme if bekleme is not None else ayarlar.YENIDEN_DENEME_BEKLEME_SN
 

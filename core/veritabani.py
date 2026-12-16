@@ -10,10 +10,11 @@ import time
 from functools import wraps
 from pathlib import Path
 
+from core.akilli_mod import Kaynak
 from core.parcalama import Kesit
 from core.saglayici import Mesaj
 
-SURUM = 3
+SURUM = 4
 VARSAYILAN_ALAN = "Genel Sohbet"
 BASLIK_UZUNLUGU = 40
 
@@ -57,6 +58,13 @@ _SEMALAR = (
                     kesit_id INTEGER NOT NULL REFERENCES kesit(id) ON DELETE CASCADE,
                     model TEXT NOT NULL, vektor BLOB NOT NULL,
                     PRIMARY KEY (kesit_id, model));
+                """,
+    # 4: cevapta kullanılan kaynaklar; metin kopyalanır, dosya silinse de eski kart çalışır (Faz 7)
+    """
+                CREATE TABLE IF NOT EXISTS kaynak (
+                    mesaj_id INTEGER NOT NULL REFERENCES mesaj(id) ON DELETE CASCADE,
+                    no INTEGER NOT NULL, etiket TEXT NOT NULL, metin TEXT NOT NULL,
+                    PRIMARY KEY (mesaj_id, no));
                 """,
 )
 
@@ -179,26 +187,42 @@ class Depo:
             self._mesaj_satiri(sohbet_id, rol, metin)
 
     @_kilitli
-    def cift_kaydet(self, alan_id, sohbet_id, baslik, soru, cevap):
-        """Soru ve cevabı TEK işlemde yazar (sohbet_id None ise sohbeti de açar). Sohbet id'si döner."""
+    def cift_kaydet(self, alan_id, sohbet_id, baslik, soru, cevap, kaynaklar=()):
+        """Soru, cevap ve cevabın kaynaklarını TEK işlemde yazar (sohbet_id None ise sohbeti de açar).
+        Sohbet id'si döner."""
         with self._db:
             if sohbet_id is None:
                 sohbet_id = self._sohbet_satiri(alan_id, baslik)
             self._mesaj_satiri(sohbet_id, "user", soru)
-            self._mesaj_satiri(sohbet_id, "model", cevap)
+            mesaj_id = self._mesaj_satiri(sohbet_id, "model", cevap)
+            self._db.executemany(
+                "INSERT INTO kaynak (mesaj_id, no, etiket, metin) VALUES (?, ?, ?, ?)",
+                [(mesaj_id, k.no, k.etiket, k.metin) for k in kaynaklar])
         return sohbet_id
 
     def _mesaj_satiri(self, sohbet_id, rol, metin):
         simdi = _simdi()
-        self._db.execute(
+        mesaj_id = self._db.execute(
             "INSERT INTO mesaj (sohbet_id, rol, metin, zaman) VALUES (?, ?, ?, ?)",
-            (sohbet_id, rol, metin, simdi))
+            (sohbet_id, rol, metin, simdi)).lastrowid
         self._db.execute("UPDATE sohbet SET guncelleme = ? WHERE id = ?", (simdi, sohbet_id))
+        return mesaj_id
 
     @_kilitli
     def mesajlari_getir(self, sohbet_id):
         return [Mesaj(s["rol"], s["metin"]) for s in self._db.execute(
             "SELECT rol, metin FROM mesaj WHERE sohbet_id = ? ORDER BY id", (sohbet_id,))]
+
+    @_kilitli
+    def mesajlari_kaynaklariyla(self, sohbet_id):
+        """Eski bir sohbeti ekrana basmak için: [(Mesaj, [Kaynak, ...]), ...]."""
+        kaynaklar = {}
+        for s in self._db.execute(
+                "SELECT k.* FROM kaynak k JOIN mesaj m ON m.id = k.mesaj_id "
+                "WHERE m.sohbet_id = ? ORDER BY k.mesaj_id, k.no", (sohbet_id,)):
+            kaynaklar.setdefault(s["mesaj_id"], []).append(Kaynak(s["no"], s["etiket"], s["metin"]))
+        return [(Mesaj(s["rol"], s["metin"]), kaynaklar.get(s["id"], [])) for s in self._db.execute(
+            "SELECT id, rol, metin FROM mesaj WHERE sohbet_id = ? ORDER BY id", (sohbet_id,))]
 
 
     # ---------- Dosyalar ve kesitleri (Faz 5) ----------
