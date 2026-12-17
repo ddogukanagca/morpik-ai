@@ -8,12 +8,14 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QImage, QPainter
+from PySide6.QtWidgets import QApplication
 
 import ayarlar
 from core.dosya import dosya_okuyucu, ocr
 from core.dosya.dosya_okuyucu import DosyaHatasi
 
-_uygulama = QGuiApplication.instance() or QGuiApplication([])
+# QApplication: aynı süreçte pencere testleri de çalışır; yalnız QGuiApplication olsaydı Qt çökerdi.
+_uygulama = QGuiApplication.instance() or QApplication([])
 
 
 def resim_ciz(yol, satirlar):

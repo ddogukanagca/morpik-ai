@@ -8,9 +8,18 @@ from dataclasses import dataclass, field
 
 
 @dataclass
+class AracCagrisi:
+    """Modelin "şu aracı şu girdiyle çalıştır" isteği."""
+    ad: str
+    girdi: dict = field(default_factory=dict)
+
+
+@dataclass
 class Mesaj:
-    rol: str     # "user" (kullanıcı) ya da "model" (yapay zeka)
+    rol: str     # "user" (kullanıcı), "model" (yapay zeka) ya da "arac" (bir aracın sonucu)
     metin: str
+    cagrilar: tuple = ()     # model mesajında: istenen araçlar (AracCagrisi)
+    arac_adi: str = ""       # "arac" mesajında: hangi aracın sonucu
 
 
 @dataclass
@@ -26,6 +35,7 @@ class Parca:
     """Akıştan gelen bir parça. Model cevabı birden fazla parça halinde gönderir."""
     metin: str = ""
     kullanim: Kullanim | None = None   # genelde yalnız son parçada dolu gelir
+    cagrilar: tuple = ()               # bu parçada gelen araç istekleri (AracCagrisi)
 
 
 class SaglayiciHatasi(Exception):
@@ -45,7 +55,7 @@ class SohbetSaglayici:
     def yanit_akisi(self, mesajlar, sistem_talimati="", araclar=None):
         """Mesaj listesini alır, cevabı parça parça (Parca) üretir.
 
-        araclar: KANCA. Proje 2'de modele verilecek fonksiyon tanımları buradan geçecek.
-        Şimdilik kullanılmaz; destekleyen sağlayıcı yoksa araclar boş kalmalıdır.
+        araclar: modelin isteyebileceği fonksiyonların tanımları (kod tamiri ajanı verir).
+        Model araç isterse parçaların `cagrilar` alanı dolu gelir; aracı ÇALIŞTIRMAK çağıranın işidir.
         """
         raise NotImplementedError

@@ -10,7 +10,7 @@ import urllib.request
 
 import ayarlar
 from core.arama.gomme import GommeHatasi, GommeSaglayici, normallestir
-from core.model.saglayici import Kullanim, Parca, SaglayiciHatasi, SohbetSaglayici
+from core.model.saglayici import AracCagrisi, Kullanim, Parca, SaglayiciHatasi, SohbetSaglayici
 
 # Bilgisayarda ayarlı bir vekil sunucu (proxy) olsa bile istek dışarı çıkmasın.
 _ACICI = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -49,6 +49,26 @@ def yuklu_mu(model):
     return model in adlar or f"{model}:latest" in adlar
 
 
+def _ileti(m):
+    """Mesaj -> Ollama'nın beklediği biçim."""
+    if m.rol == "arac":
+        return {"role": "tool", "tool_name": m.arac_adi, "content": m.metin}
+    ileti = {"role": "assistant" if m.rol == "model" else "user", "content": m.metin}
+    if m.cagrilar:
+        ileti["tool_calls"] = [{"function": {"name": c.ad, "arguments": c.girdi}} for c in m.cagrilar]
+    return ileti
+
+
+def _cagrilar(mesaj):
+    """Cevaptaki araç istekleri. Model bozuk bir girdi yollarsa boş girdiyle geçer."""
+    sonuc = []
+    for c in mesaj.get("tool_calls") or []:
+        f = c.get("function") or {}
+        girdi = f.get("arguments")
+        sonuc.append(AracCagrisi(str(f.get("name") or ""), girdi if isinstance(girdi, dict) else {}))
+    return tuple(sonuc)
+
+
 class OllamaSaglayici(SohbetSaglayici):
     ad = "ollama"
 
@@ -69,13 +89,17 @@ class OllamaSaglayici(SohbetSaglayici):
 
     def yanit_akisi(self, mesajlar, sistem_talimati="", araclar=None):
         iletiler = [{"role": "system", "content": sistem_talimati}] if sistem_talimati else []
-        iletiler += [{"role": "assistant" if m.rol == "model" else "user", "content": m.metin}
-                     for m in mesajlar]
+        iletiler += [_ileti(m) for m in mesajlar]
+        baglam, en_fazla = ((ayarlar.AJAN_BAGLAM_TOKEN, ayarlar.AJAN_EN_FAZLA_CEVAP_TOKEN) if araclar
+                            else (ayarlar.OLLAMA_BAGLAM_TOKEN, ayarlar.OLLAMA_EN_FAZLA_CEVAP_TOKEN))
         govde = {"model": self.model, "messages": iletiler, "stream": True,
-                 "think": False,      # uzun iç düşünme yok: cevap hemen akmaya başlasın
+                 # Sohbette iç düşünme yok (cevap hemen akmaya başlasın); kod tamirinde doğruluk için açık.
+                 "think": bool(araclar) and ayarlar.AJAN_DUSUNSUN,
                  "keep_alive": ayarlar.OLLAMA_BELLEKTE_TUT,
-                 "options": {"num_ctx": ayarlar.OLLAMA_BAGLAM_TOKEN, "temperature": ayarlar.OLLAMA_SICAKLIK,
-                             "num_predict": ayarlar.OLLAMA_EN_FAZLA_CEVAP_TOKEN}}
+                 "options": {"num_ctx": baglam, "temperature": ayarlar.OLLAMA_SICAKLIK,
+                             "num_predict": en_fazla}}
+        if araclar:
+            govde["tools"] = araclar
         try:
             with _istek("/api/chat", govde) as yanit:
                 for satir in yanit:          # her satır ayrı bir JSON parçasıdır
@@ -87,7 +111,8 @@ class OllamaSaglayici(SohbetSaglayici):
                     kullanim = None
                     if veri.get("done"):
                         kullanim = Kullanim(veri.get("prompt_eval_count", 0), veri.get("eval_count", 0))
-                    yield Parca(veri.get("message", {}).get("content", ""), kullanim)
+                    mesaj = veri.get("message", {})
+                    yield Parca(mesaj.get("content", ""), kullanim, _cagrilar(mesaj))
         except _HATALAR as e:
             raise SaglayiciHatasi(_hata_metni(e, self.model))
 

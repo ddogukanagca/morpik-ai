@@ -39,7 +39,8 @@ class Balon(QFrame):
     def __init__(self, benim, ad=None):
         super().__init__()
         self.benim = benim
-        self.ek = None               # balonun altındaki açılır dosya bölümü (Ek)
+        self.bicimli = not benim     # False: yazı olduğu gibi gösterilir (**, ` işaretleri çevrilmez)
+        self.ek = None              # balonun altındaki açılır dosya bölümü (Ek)
         self._parcalar = []          # [(yazı, bağlantı adresi ya da None)]
         self._duz = []               # aynı içeriğin düz hali (testler ve denemeler için)
         self._en_fazla = 280
@@ -75,7 +76,7 @@ class Balon(QFrame):
                 sonuc.append(f'<a href="{html.escape(adres)}" style="color:{renk}">'
                              f"{html.escape(_bolunebilir(metin))}</a>")
             else:
-                sonuc.append(html.escape(_bolunebilir(metin)) if self.benim else _bicimle(metin))
+                sonuc.append(_bicimle(metin) if self.bicimli else html.escape(_bolunebilir(metin)))
         return "".join(sonuc)
 
     def metin(self):

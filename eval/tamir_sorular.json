@@ -1,0 +1,12 @@
+{
+ "01_ortalama": "Ortalama yanlış çıkıyor",
+ "02_ikili_arama": "Aranan sayı listede olduğu halde bulamıyor",
+ "03_indirim": "İndirim yanlış hesaplanıyor",
+ "04_palindrom": "Palindrom cümleyi tanımıyor",
+ "05_fibonacci": "Dizi yanlış başlıyor",
+ "06_ortak_liste": "Bir öğrenciye not ekleyince diğerine de ekleniyor",
+ "07_harf_notu": "90 alan A alamıyor, sınırlar yanlış",
+ "08_kelime_sayaci": "Kelimeleri yanlış sayıyor",
+ "09_banka": "Bakiyeden fazla para çekilebiliyor",
+ "10_magaza": "Kuponlu siparişte kargo ücreti yanlış"
+}

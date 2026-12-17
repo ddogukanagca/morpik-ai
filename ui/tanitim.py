@@ -9,6 +9,7 @@ NELER YAPARIM
 • Klasörünü anlatırım: "kaç pdf var", "en son eklenen"
 • Dosyalarının içinden cevap verir, kaynağını gösteririm: "deadlock nedir"
 • Fotoğraftaki ve taranmış PDF'teki yazıyı okurum
+• "Kod tamiri": seçtiğin klasördeki Python hatasını bulurum; onayınla düzeltir, testle kontrol ederim
 
 NE İÇİN KULLANILIR
 • Ders notlarında konu aramak, sınava çalışmak
@@ -19,4 +20,4 @@ NE İÇİN KULLANILIR
 YAPAMADIKLARIM
 • Yalnız eklediğin dosyalardan cevap veririm; genel sohbet etmem
 • Yanlış yapabilirim: önemli bilgide kaynağa bak
-• Dosyalarını değiştirmem, silmem"""
+• Dosyalarını silmem; yalnız "Kod tamiri"nde ve sen onaylarsan .py dosyası değiştiririm"""

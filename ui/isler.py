@@ -2,7 +2,9 @@
 
 CevapIsi: cevabı yazar. DosyaIsi: elle eklenen dosyayı okur.
 IndeksIsi: klasörleri tarar ve okur. GommeIsi: anlam vektörlerini çıkarır.
+TamirIsi: kod tamiri ajanını çalıştırır.
 """
+import threading
 import time
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from core import yerel_cevap
 from core.arama import gommeleme
 from core.dosya import indeksleme
 from core.dosya.dosya_okuyucu import DosyaHatasi
+from core.tools import ajan
 
 
 class CevapIsi(QThread):
@@ -85,6 +88,45 @@ class IndeksIsi(QThread):
                                              ilerleme=self._bildir)
         except Exception as e:         # arka plan işi uygulamayı düşürmesin
             self.hata = type(e).__name__
+
+
+class TamirIsi(QThread):
+    """Kod tamiri ajanını çalıştırır. Onay gereken yerde durur ve ekrandan cevap bekler."""
+    adim = Signal(str)
+    onay_istendi = Signal(object)      # OnayIstegi; cevap onay_ver() ile gelir
+
+    def __init__(self, saglayici, alan, istek, goster):
+        super().__init__()
+        self._saglayici, self._alan, self._istek = saglayici, alan, istek
+        self.goster = goster
+        self.sonuc = None              # bitince ajan.Sonuc
+        self.hata = None
+        self._cevap = False
+        self._cevap_geldi = threading.Event()
+
+    def onay_ver(self, evet):
+        self._cevap = evet
+        self._cevap_geldi.set()
+
+    def _onay(self, istek):
+        self._cevap_geldi.clear()
+        self.onay_istendi.emit(istek)
+        while not self._cevap_geldi.wait(0.1):
+            if self.isInterruptionRequested():
+                return False
+        return self._cevap and not self.isInterruptionRequested()
+
+    def run(self):
+        calisan = None
+        try:
+            calisan = ajan.Ajan(self._saglayici, self._alan, self._onay, bildir=self.adim.emit,
+                                dur=self.isInterruptionRequested, goster=self.goster)
+            self.sonuc = calisan.calis(self._istek)
+        except Exception as e:         # arka plan işi uygulamayı düşürmesin
+            self.hata = type(e).__name__
+            if calisan is not None:    # o ana kadarki değişiklikler kaybolmasın: "Geri al" çalışsın
+                self.sonuc = calisan.sonuc
+                self.sonuc.durdu, self.sonuc.aciklama = "hata", f"Beklenmedik hata: {self.hata}"
 
 
 class GommeIsi(QThread):

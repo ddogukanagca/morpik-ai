@@ -23,6 +23,21 @@ OLLAMA_SICAKLIK = 0.2                        # düşük = uydurmaya daha az yatk
 OLLAMA_EN_FAZLA_CEVAP_TOKEN = 700
 MODEL_GECMIS_MESAJ = 4                       # modele konuşmanın en fazla bu kadar son mesajı gider
 
+# --- Kod tamiri (ajan) ---
+AJAN_EN_FAZLA_ADIM = 10                      # model en fazla bu kadar araç kullanır, sonra durur
+AJAN_TEST_SURE_SN = 60                       # testler bundan uzun sürerse durdurulur
+AJAN_BAGLAM_TOKEN = 16384                    # dosya içerikleri sığsın diye sohbetten büyük
+AJAN_EN_FAZLA_CEVAP_TOKEN = 2000
+AJAN_DUSUNSUN = True                         # ölçümde 30 denemede 26 doğru (kapalıyken 23), 2 kat yavaş
+AJAN_EN_FAZLA_KARAKTER = 36_000              # konuşma bunu aşarsa model baş kısmı unutur; dur
+AJAN_OKUMA_SATIR = 250                       # dosya_oku bir seferde en fazla bu kadar satır verir
+AJAN_OKUMA_KARAKTER = 10_000
+AJAN_CIKTI_KARAKTER = 3000                   # test çıktısının modele giden son kısmı
+AJAN_MAKS_DOSYA = 200                        # listede en fazla bu kadar dosya
+AJAN_ARAMA_SATIR = 40                        # kelime aramasında en fazla bu kadar satır
+AJAN_DOSYA_KB = 500                          # bundan büyük dosya okunmaz, değiştirilmez
+AJAN_YEDEK_KLASORU = VERI_KLASORU / "yedek_kod"       # değiştirilen dosyaların eski hali
+
 # --- Maskot ---
 MASKOT_GENISLIK_PIKSEL = 16
 MASKOT_YUKSEKLIK_PIKSEL = 13

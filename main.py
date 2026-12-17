@@ -15,6 +15,7 @@ from core.veritabani import Depo
 from ui.gorunum import yazi_tipini_yukle
 from ui.maskot_penceresi import MaskotPenceresi
 from ui.sohbet_balonu import SohbetBalonu
+from ui.tamir_penceresi import TamirPenceresi
 from ui.tepsi import tepsi_olustur
 
 
@@ -47,6 +48,11 @@ def main():
     tepsi = tepsi_olustur(maskot, uygulama)  # değişkende tutulmazsa silinir
     sohbet, hata = sohbeti_hazirla()
     balon = SohbetBalonu(sohbet, hata)
+    tamir = TamirPenceresi(OllamaSaglayici())    # dosya hafızasından bağımsız çalışır
+
+    def tamiri_ac():
+        balon.hide()
+        tamir.goster()
 
     def balon_ac_kapat():
         balon.ac_kapat(maskot, maskot.ekran_alani())
@@ -54,6 +60,7 @@ def main():
     maskot.kapat_istendi.connect(uygulama.quit)
     maskot.sohbet_istendi.connect(balon_ac_kapat)
     maskot.gizlendi.connect(balon.hide)
+    balon.tamir_istendi.connect(tamiri_ac)
     maskot.tasindi.connect(lambda: balon.isVisible() and balon.maskotu_izle(maskot, maskot.ekran_alani(), yumusak=True))
 
     maskot.show()
@@ -61,8 +68,10 @@ def main():
     kod = uygulama.exec()
     tepsi.hide()
     balon.hide()
+    tamir.hide()
     maskot.hide()
-    if not balon.kapanis():
+    durdu = [tamir.kapanis(), balon.kapanis()]     # ikisine de "dur" denmeli
+    if not all(durdu):
         # Google'dan hâlâ yanıt bekleniyor. Çalışan bir iş parçacığı varken normal kapanış Qt'yi
         # çökertir; süreci doğrudan bitiriyoruz (SQLite yarım yazmaya karşı kendini korur).
         os._exit(kod)

@@ -54,6 +54,7 @@ QMenu::item:selected {{ background: {ayarlar.RENK_VURGU}; }}
 
 class SohbetBalonu(QWidget):
     kapandi = Signal()
+    tamir_istendi = Signal()      # "Kod tamiri" düğmesi; pencereyi main.py açar
 
     def __init__(self, sohbet=None, baslangic_hatasi=None):
         super().__init__()
@@ -94,6 +95,10 @@ class SohbetBalonu(QWidget):
         self._rontgen_dugmesi.setObjectName("duz")
         self._rontgen_dugmesi.clicked.connect(self._rontgen_ac)
         self._rontgen_dugmesi.hide()
+        self._tamir_dugmesi = QPushButton("Kod tamiri")
+        self._tamir_dugmesi.setToolTip("Python klasöründeki hatayı bul ve onayınla düzelt")
+        self._tamir_dugmesi.setObjectName("duz")
+        self._tamir_dugmesi.clicked.connect(self.tamir_istendi)
         self._durum = QLabel("")
         self._durum.setWordWrap(True)
         self._giris = QLineEdit()
@@ -123,6 +128,7 @@ class SohbetBalonu(QWidget):
         ust.addWidget(self._panel_dugmesi)
         ust.addWidget(self._kapsam, 1)
         ust.addWidget(self._rontgen_dugmesi)
+        ust.addWidget(self._tamir_dugmesi)
         sag.addLayout(ust)
         sag.addWidget(self._gecmis)
         sag.addWidget(self._durum)
