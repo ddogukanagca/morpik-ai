@@ -68,6 +68,16 @@ class SinirTesti(Klasorlu):
         self.assertEqual(self.alan.dosyalar()[0], ["hesap.py", "test_hesap.py"])
         self.assertNotIn("123", okuma.klasor_ara(self.alan, "PAROLA="))
 
+    def test_turkce_harfli_ve_klasor_adli_gizli_dosyalar_da_gizli(self):
+        for ad in ("şifre.txt", "ŞİFRELER.txt", "parola.json", "token.txt", "api_token.ini", "api_key.json",
+                   "secrets/ayar.json", "Credentials/db.ini"):
+            self.yaz(ad, "x = 1")
+            with self.assertRaises(AracHatasi, msg=ad):
+                self.alan.coz(ad)
+        self.yaz("tokenizer.py", "x = 1")       # kod dosyası adında "token" olağan; engellenmez
+        self.assertEqual(self.alan.coz("tokenizer.py").name, "tokenizer.py")
+        self.assertEqual(self.alan.dosyalar()[0], ["hesap.py", "test_hesap.py", "tokenizer.py"])
+
     def test_cok_genis_klasor_reddedilir(self):
         for genis in (Path.home(), Path(Path.home().anchor)):
             with self.assertRaisesRegex(AracHatasi, "geniş"):
@@ -105,6 +115,14 @@ class DuzeltmeTesti(Klasorlu):
             duzeltme.uygula(self.alan, d, self.yedek)
         self.assertEqual(duzeltme.geri_al(self.alan, [d]), ([], ["hesap.py"]))
 
+    def test_sayi_bos_metin_sayilmaz_ic_ice_eslesme_belirsizdir(self):
+        self.yaz("sayi.py", "x = 1\n")
+        self.assertEqual(duzeltme.hazirla(self.alan, "sayi.py", "1", 0).yeni, "0")      # 0, "boş" değildir
+        self.yaz("aaa.py", "aaa\n")
+        with self.assertRaisesRegex(AracHatasi, "kez geçiyor"):
+            duzeltme.hazirla(self.alan, "aaa.py", "aa", "b")
+        self.assertIn("sayi.py:1:", okuma.klasor_ara(self.alan, 1))     # kelime=1 boş arama sayılmaz
+
     def test_reddedilen_istekler(self):
         self.yaz("iki.py", "x = 1\nx = 1\n")
         self.yaz("not.txt", "x")
@@ -127,6 +145,26 @@ class TestAraciTesti(Klasorlu):
         self.yaz("hesap.py", BOZUK.replace("- 1", "- 0"))
         self.assertEqual(test_araci.calistir(self.kok).durum, "gecti")
         self.assertEqual(sorted(p.name for p in self.kok.iterdir()), ["hesap.py", "test_hesap.py"])
+
+    def test_testsiz_sessiz_cikis_gecti_sayilmaz(self):
+        # Kod hiç test çalışmadan çıkış kodu 0 ile bitiyor: "OK" yazılmadığı için geçmiş sayılmaz.
+        self.yaz("hesap.py", "import os\nos._exit(0)\n")
+        self.assertEqual(test_araci.calistir(self.kok).durum, "kaldi")
+        # Başarısız testin çıktısında "Ran 0 tests" yazması "test yok" sayılmasına yol açmaz.
+        self.yaz("hesap.py", BOZUK)
+        self.yaz("test_hesap.py", TEST.replace("def test_ortalama(self):", "def test_ortalama(self):\n"
+                                                "        print('Ran 0 tests')"))
+        self.assertEqual(test_araci.calistir(self.kok).durum, "kaldi")
+
+    def test_sifre_ve_anahtar_ortam_degiskenleri_teste_gitmez(self):
+        self.yaz("test_ortam.py", "import os, unittest\n\n\nclass T(unittest.TestCase):\n    def test_ortam(self):\n"
+                 "        self.assertIsNone(os.environ.get('MORPIK_DENEME_TOKEN'))\n"
+                 "        self.assertIsNone(os.environ.get('MORPIK_DENEME_SIFRE'))\n"
+                 "        self.assertEqual(os.environ.get('MORPIK_DENEME_ADI'), 'y')\n")
+        self.yaz("hesap.py", BOZUK.replace("- 1", "- 0"))
+        with mock.patch.dict(os.environ, {"MORPIK_DENEME_TOKEN": "x", "MORPIK_DENEME_SIFRE": "x",
+                                          "MORPIK_DENEME_ADI": "y"}):
+            self.assertEqual(test_araci.calistir(self.kok).durum, "gecti")
 
     def test_test_yoksa_ve_sonsuz_dongu(self):
         (self.kok / "test_hesap.py").unlink()
@@ -195,6 +233,24 @@ class AjanTesti(Klasorlu):
         s = self.calistir(SahteModel(DUZELT, "Düzeldi."), onay=lambda i: i.tur == "duzelt")
         self.assertIsNone(s.test)
         self.assertIn("test edilmedi", ajan.ozet(s, False))
+
+    def test_reddedilen_test_ne_modelden_ne_sondan_tekrar_sorulur(self):
+        model = SahteModel(DUZELT, cagri("test_calistir"), cagri("test_calistir"), "Düzeldi.")
+        s = self.calistir(model, onay=lambda i: i.tur == "duzelt")
+        self.assertEqual((self.istenen, s.test), (["duzelt", "test"], None))
+
+    def test_adim_yazisi_okunan_dosyadaki_sozlere_aldanmaz(self):
+        self.yaz("not.py", "# sunucu isteği reddetti, izin VERMEDİ\n")
+        yazilar = []
+        self.calistir(SahteModel(cagri("dosya_oku", dosya="not.py"), "tamam"), bildir=yazilar.append)
+        self.assertEqual(yazilar, ["1. Dosyayı okudum: not.py"])
+
+    def test_son_kontrol_calismazsa_ajan_dusmez(self):
+        yazilar = []
+        with mock.patch.object(test_araci, "calistir", side_effect=FileNotFoundError):
+            s = self.calistir(SahteModel(DUZELT, "bitti"), bildir=yazilar.append)
+        self.assertEqual((s.durdu, s.test), ("bitti", None))
+        self.assertTrue(any("çalıştırılamadı" in y for y in yazilar))
 
     def test_yalniz_goster_dosyaya_dokunmaz(self):
         goster = cagri("hata_goster", dosya="hesap.py", eski="len(s) - 1", yeni="len(s)")
@@ -316,6 +372,13 @@ class TamirEkraniTesti(Klasorlu):
         self.bekle(lambda: not p.calisiyor())
         self.assertFalse(p.isVisible())
         self.assertEqual((self.kok / "hesap.py").read_text(encoding="utf-8"), BOZUK)
+
+    def test_uzun_degisiklikte_onay_kutusu_uyarir(self):
+        from ui.tamir_penceresi import onay_metni
+        kisa = onay_metni(ajan.OnayIstegi("duzelt", "a.py", "x = 1", "x = 2", 3))[0]
+        uzun = onay_metni(ajan.OnayIstegi("duzelt", "a.py", "x = 1", "\n".join(f"y{i} = 1" for i in range(30)), 3))[0]
+        self.assertNotIn("UZUN", kisa)
+        self.assertIn("DEĞİŞİKLİK UZUN", uzun)
 
     def test_klasor_ve_yazi_yoksa_baslamaz(self):
         p = self.pencere()

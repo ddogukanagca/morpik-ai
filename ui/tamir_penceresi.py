@@ -25,6 +25,9 @@ QWidget#onay {{ background: {ayarlar.RENK_YUZEY}; }}
 """
 
 
+SIGAN_SATIR = 6       # 160 piksellik onay kutusuna rahat sığan satır sayısı
+
+
 def onay_metni(istek):
     """(soru, ayrıntı) — ekranda onay kutusunda gösterilecek yazılar."""
     if istek.tur == "test":
@@ -32,7 +35,10 @@ def onay_metni(istek):
                 "Bu, seçtiğin klasördeki Python kodunu bilgisayarında çalıştırır.\n"
                 "Güvenmediğin bir klasörde onaylama.")
     satirlar = [f"- {s}" for s in istek.eski.split("\n")] + [f"+ {s}" for s in istek.yeni.split("\n")]
-    return (f"{istek.dosya}, {istek.satir}. satır değişsin mi?  (- şu an, + yeni)", "\n".join(satirlar))
+    soru = f"{istek.dosya}, {istek.satir}. satır değişsin mi?  (- şu an, + yeni)"
+    if len(satirlar) > SIGAN_SATIR:         # kutuya sığmayan kısım gözden kaçmasın
+        soru += f"\nDEĞİŞİKLİK UZUN ({len(satirlar)} satır): onaylamadan önce kutuyu sonuna kadar kaydır."
+    return (soru, "\n".join(satirlar))
 
 
 class TamirPenceresi(QWidget):

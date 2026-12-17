@@ -16,7 +16,7 @@ def klasor_ara(alan, kelime=""):
     adlar, kesildi = alan.dosyalar()
     if not adlar:
         return "Klasörde okunabilir dosya yok."
-    kelime = str(kelime or "").strip()
+    kelime = ("" if kelime is None else str(kelime)).strip()
     ek = "\n(liste kesildi: klasörde daha çok dosya var)" if kesildi else ""
     if not kelime:
         return "Dosyalar:\n" + "\n".join(adlar) + ek

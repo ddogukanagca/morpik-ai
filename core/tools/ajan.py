@@ -88,6 +88,7 @@ class Ajan:
         self._yedek = yedek_klasoru or duzeltme.yeni_yedek_klasoru()
         self._iz = iz_dosyasi or ayarlar.IZ_GUNLUGU
         self._reddedilen = set()
+        self._test_reddedildi = False
         self.sonuc = Sonuc()
 
     # ---------- Araçlar ----------
@@ -110,7 +111,10 @@ class Ajan:
         return f"Kullanıcıya gösterildi ({d.dosya}, {d.satir}. satır). Dosya değiştirilmedi."
 
     def _test_calistir(self, g=None):
+        if self._test_reddedildi:
+            return "Kullanıcı testi çalıştırmaya izin VERMEDİ; tekrar isteme."
         if not self._onay(OnayIstegi("test")):
+            self._test_reddedildi = True          # bir kez hayır dediyse bir daha sorulmaz
             return "Kullanıcı testi çalıştırmaya izin VERMEDİ."
         t = test_araci.calistir(self.alan.kok, dur=self._dur)
         self.sonuc.test = t.durum
@@ -141,11 +145,12 @@ class Ajan:
         if hata:
             return f"{self.sonuc.adim}. {cagri.ad} {ek}: olmadı. {sonuc.removeprefix('Hata: ')[:160]}"
         ad = ADIM_ADLARI.get(cagri.ad, cagri.ad)
-        if "REDDETTİ" in sonuc or "reddetti" in sonuc:
+        # Yalnız aracın kendi cevabına bakılır: okunan dosyada "reddetti" yazması bir şey değiştirmez.
+        if cagri.ad == "kod_duzelt" and ("REDDETTİ" in sonuc or "zaten reddetti" in sonuc):
             ad = "Değişiklik reddedildi"
-        elif "VERMEDİ" in sonuc:
+        elif cagri.ad == "test_calistir" and "VERMEDİ" in sonuc:
             ad = "Test için izin verilmedi"
-        elif cagri.ad == "test_calistir":
+        elif cagri.ad == "test_calistir" and self.sonuc.test:
             ek = TEST_SOZU[self.sonuc.test]
         return f"{self.sonuc.adim}. {ad}" + (f": {ek}" if ek else "")
 
@@ -226,8 +231,11 @@ class Ajan:
                 if s.durdu == "adim_siniri":
                     break
             # Model düzeltip test etmeden bıraktıysa doğrulamayı biz isteriz (onay yine sorulur).
-            if s.degisiklikler and s.test is None and not self._dur():
-                self._test_calistir()
+            if s.degisiklikler and s.test is None and not self._dur() and not self._test_reddedildi:
+                try:
+                    self._test_calistir()
+                except OSError:
+                    self._bildir("Son kontrolde testler çalıştırılamadı.")
                 if s.test:
                     self._bildir(f"Son kontrol: {TEST_SOZU[s.test]}")
         except SaglayiciHatasi as e:

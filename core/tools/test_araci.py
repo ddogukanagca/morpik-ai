@@ -3,6 +3,7 @@
 Serbest komut yoktur: çalışan tek şey `python -m unittest discover`. Ekranı bilmez.
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,7 @@ from pathlib import Path
 import ayarlar
 
 _PENCERESIZ = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+GIZLI_ORTAM = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "SIFRE", "PAROLA")
 
 
 @dataclass
@@ -42,7 +44,10 @@ def calistir(klasor, sure_sn=None, dur=None):
     """dur: True döndürürse testler yarıda kesilir (kullanıcı durdurdu)."""
     sure_sn = sure_sn or ayarlar.AJAN_TEST_SURE_SN
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as gecici:
-        ortam = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
+        # Şifre/anahtar/token taşıyan ortam değişkenleri, çalışan koda verilmez.
+        ortam = {ad: d for ad, d in os.environ.items()
+                 if not any(k in ad.upper() for k in GIZLI_ORTAM)}
+        ortam.update(PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
                      # Klasördeki eski .pyc dosyaları okunmasın; yenisi de klasöre yazılmasın.
                      PYTHONPYCACHEPREFIX=os.path.join(gecici, "pyc"))
         ortam.pop("PYTHONPATH", None)
@@ -68,9 +73,13 @@ def calistir(klasor, sure_sn=None, dur=None):
     cikti = cikti.replace("\r\n", "\n").replace(str(klasor) + os.sep, "")[-ayarlar.AJAN_CIKTI_KARAKTER:].strip()
     if kesildi:
         return TestSonucu(kesildi, cikti)
-    if surec.returncode == 5 or "Ran 0 tests" in cikti:
+    kod = surec.returncode
+    if kod == 5 or (kod == 0 and "Ran 0 tests" in cikti):
         return TestSonucu("yok", cikti)
-    return TestSonucu("gecti" if surec.returncode == 0 else "kaldi", cikti)
+    # "Geçti" için çıkış kodu yetmez: unittest her başarıda sonda "OK" yazar. Kod testin ortasında
+    # sessizce çıkıp (ör. os._exit(0)) hiç test çalıştırmadan 0 döndürürse buna güvenilmez.
+    basarili = kod == 0 and re.search(r"^OK\b", cikti, re.MULTILINE) is not None
+    return TestSonucu("gecti" if basarili else "kaldi", cikti)
 
 
 def modele_anlat(sonuc):

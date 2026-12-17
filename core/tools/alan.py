@@ -6,6 +6,7 @@ dosyalarını ve Morpik'in kendi verisini göstermez.
 Dikkat: bu sınır yalnız araçlar için geçerlidir. test_calistir klasördeki kodu çalıştırır;
 o kodun ne yapacağını bu sınır durduramaz.
 """
+import unicodedata
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -13,9 +14,18 @@ import ayarlar
 from core.dosya import klasor_tarama
 
 # Uzantısı uygun olsa bile adı bunlara uyan dosya okunmaz.
-GIZLI_ADLAR = (".*", "*secret*", "*credential*", "*password*", "*token*.json", "*sifre*", "id_rsa*",
-               "*.pem", "*.key", "*.pfx", "service-account*.json")
+GIZLI_ADLAR = (".*", "*secret*", "*credential*", "*password*", "*sifre*", "*parola*", "*apikey*",
+               "*api_key*", "*api-key*", "id_rsa*", "*.pem", "*.key", "*.pfx", "service-account*.json")
+# "token" adı .py dosyasında çok olağan (tokenizer.py), o yüzden yalnız .py dışındakilerde ve
+# klasör adlarında aranmaz.
+TOKEN_DESENI = "*token*"
 OKUNAN_UZANTILAR = ayarlar.METIN_UZANTILARI | ayarlar.KOD_UZANTILARI | {".toml", ".ini", ".cfg", ".csv"}
+
+
+def _sade(ad):
+    """Küçük harf, aksansız: 'ŞİFRE.txt' ve 'şifre.txt' ikisi de 'sifre.txt' olur."""
+    parcalar = unicodedata.normalize("NFKD", ad.lower().replace("ı", "i"))
+    return "".join(h for h in parcalar if not unicodedata.combining(h))
 
 
 class AracHatasi(Exception):
@@ -41,8 +51,13 @@ class CalismaAlani:
         parcalar = yol.relative_to(self.kok).parts
         if any(p.startswith(".") for p in parcalar):
             return False
-        ad = yol.name.lower()
-        return yol.suffix.lower() in OKUNAN_UZANTILAR and not any(fnmatch(ad, k) for k in GIZLI_ADLAR)
+        # Gizli desenler klasör adlarına da uygulanır (secrets/ayar.json); Türkçe harfler sadeleştirilir.
+        if any(fnmatch(_sade(p), k) for p in parcalar for k in GIZLI_ADLAR):
+            return False
+        uzanti = yol.suffix.lower()
+        if uzanti != ".py" and fnmatch(_sade(yol.name), TOKEN_DESENI):
+            return False
+        return uzanti in OKUNAN_UZANTILAR
 
     def coz(self, goreli):
         """Modelin verdiği adı gerçek yola çevirir; sınır dışıysa ya da yoksa AracHatasi."""

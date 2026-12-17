@@ -23,6 +23,11 @@ class Degisiklik:
     sonraki: bytes         # ... ve sonra
 
 
+def _yazi(deger):
+    """Modelden gelen değer yazıya çevrilir; 0 gibi değerler boş sayılmaz."""
+    return "" if deger is None else str(deger)
+
+
 def test_dosyasi_mi(goreli):
     """Testlere dokunulmaz: model, testi değiştirip "düzeldi" diyemesin."""
     *klasorler, ad = goreli.lower().split("/")
@@ -38,8 +43,8 @@ def hazirla(alan, dosya, eski, yeni):
         raise AracHatasi("Yalnız .py dosyaları değiştirilebilir.")
     if test_dosyasi_mi(goreli):
         raise AracHatasi("Test dosyaları değiştirilmez. Hatayı testin sınadığı kodda düzelt.")
-    eski = str(eski or "").replace("\r\n", "\n")
-    yeni = str(yeni or "").replace("\r\n", "\n")
+    eski = _yazi(eski).replace("\r\n", "\n")
+    yeni = _yazi(yeni).replace("\r\n", "\n")
     if not eski.strip():
         raise AracHatasi("'eski' boş olamaz: değiştirilecek satırı dosyada yazdığı gibi ver.")
     if eski == yeni:
@@ -52,12 +57,13 @@ def hazirla(alan, dosya, eski, yeni):
         raise AracHatasi("Dosya UTF-8 değil; bozmamak için değiştirilmiyor.")
     satir_sonu = "\r\n" if "\r\n" in metin else "\n"
     metin = metin.replace("\r\n", "\n")
-    sayi = metin.count(eski)
-    if sayi == 0:
+    ilk = metin.find(eski)
+    if ilk < 0:
         raise AracHatasi("'eski' metni dosyada yok. dosya_oku ile bak ve boşluklarıyla aynen yaz.")
-    if sayi > 1:
+    if metin.find(eski, ilk + 1) >= 0:        # içiçe geçenler de sayılır ("aa" metni "aaa" içinde 2 kez)
+        sayi = max(metin.count(eski), 2)
         raise AracHatasi(f"'eski' metni dosyada {sayi} kez geçiyor; üst ya da alt satırı da ekle.")
-    satir = metin[:metin.index(eski)].count("\n") + 1
+    satir = metin[:ilk].count("\n") + 1
     sonraki = bom + metin.replace(eski, yeni).replace("\n", satir_sonu).encode("utf-8")
     return Degisiklik(goreli, eski, yeni, satir, onceki, sonraki)
 
