@@ -58,7 +58,7 @@ def cevapla(depo, alan_id, soru, gecmis=(), akilli=None):
         hazirlik = akilli.hazirla(alan_id, soru, list(gecmis))
         if hazirlik:
             kelimeler = icerik_arama.konu_kelimeleri(hazirlik.sorgu)
-            secilen = [s for s in hazirlik.sonuclar if icerik_arama.ilgili_mi(s, kelimeler)]
+            secilen = [s for s in (hazirlik.adaylar or hazirlik.sonuclar) if icerik_arama.ilgili_mi(s, kelimeler)]
             secilen = secilen[:ayarlar.YEREL_KAYNAK_SAYISI]
             kaynaklar = [icerik_arama.kaynak_yap(depo, n, s, kelimeler) for n, s in enumerate(secilen, start=1)]
             hazirlik.sonuclar, hazirlik.kullanilan = secilen, {k.no for k in kaynaklar}

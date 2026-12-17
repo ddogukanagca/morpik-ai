@@ -146,9 +146,12 @@ class Ajan:
             return f"{self.sonuc.adim}. {cagri.ad} {ek}: olmadı. {sonuc.removeprefix('Hata: ')[:160]}"
         ad = ADIM_ADLARI.get(cagri.ad, cagri.ad)
         # Yalnız aracın kendi cevabına bakılır: okunan dosyada "reddetti" yazması bir şey değiştirmez.
-        if cagri.ad == "kod_duzelt" and ("REDDETTİ" in sonuc or "zaten reddetti" in sonuc):
+        # Kullanıcının kararı "Kullanıcı ..." diye başlayan cevaptır; test çıktısında ya da dosya adında
+        # aynı sözler geçse de aldanmaz.
+        kullanici = sonuc.startswith("Kullanıcı")
+        if cagri.ad == "kod_duzelt" and kullanici:
             ad = "Değişiklik reddedildi"
-        elif cagri.ad == "test_calistir" and "VERMEDİ" in sonuc:
+        elif cagri.ad == "test_calistir" and kullanici:
             ad = "Test için izin verilmedi"
         elif cagri.ad == "test_calistir" and self.sonuc.test:
             ek = TEST_SOZU[self.sonuc.test]
@@ -226,6 +229,8 @@ class Ajan:
                         break
                     s.adim += 1
                     sonuc, hata = self._calistir(c)
+                    if self._dur() and c.ad in ("kod_duzelt", "test_calistir") and sonuc.startswith("Kullanıcı"):   # onay beklerken "Durdur": "reddetti" yazma
+                        break
                     self._bildir(self._adim_yazisi(c, hata, sonuc))
                     mesajlar.append(Mesaj("arac", sonuc, arac_adi=c.ad))
                 if s.durdu == "adim_siniri":

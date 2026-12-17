@@ -36,6 +36,9 @@ def _hata_metni(e, model):
         return f"Ollama isteği reddetti (kod {e.code})."
     if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
         return "Model zamanında cevap vermedi."
+    if isinstance(e, (ValueError, http.client.HTTPException)) \
+            or isinstance(getattr(e, "reason", None), (ValueError, http.client.HTTPException)):
+        return "Modelden gelen yanıt bozuk ya da yarım kaldı. Tekrar dene."
     return KAPALI
 
 
@@ -63,7 +66,9 @@ def _cagrilar(mesaj):
     """Cevaptaki araç istekleri. Model bozuk bir girdi yollarsa boş girdiyle geçer."""
     sonuc = []
     for c in mesaj.get("tool_calls") or []:
-        f = c.get("function") or {}
+        if not isinstance(c, dict):
+            continue
+        f = c.get("function") if isinstance(c.get("function"), dict) else {}
         girdi = f.get("arguments")
         sonuc.append(AracCagrisi(str(f.get("name") or ""), girdi if isinstance(girdi, dict) else {}))
     return tuple(sonuc)
@@ -106,13 +111,18 @@ class OllamaSaglayici(SohbetSaglayici):
                     if not satir.strip():
                         continue
                     veri = json.loads(satir)
+                    if not isinstance(veri, dict):
+                        raise SaglayiciHatasi("Modelden beklenmeyen bir yanıt geldi.")
                     if veri.get("error"):
                         raise SaglayiciHatasi(f"Model hata verdi: {str(veri['error'])[:200]}")
                     kullanim = None
                     if veri.get("done"):
                         kullanim = Kullanim(veri.get("prompt_eval_count", 0), veri.get("eval_count", 0))
-                    mesaj = veri.get("message", {})
-                    yield Parca(mesaj.get("content", ""), kullanim, _cagrilar(mesaj))
+                    mesaj = veri.get("message")
+                    if not isinstance(mesaj, dict):          # "message": null gelirse boş parça say
+                        mesaj = {}
+                    icerik = mesaj.get("content")
+                    yield Parca(icerik if isinstance(icerik, str) else "", kullanim, _cagrilar(mesaj))
         except _HATALAR as e:
             raise SaglayiciHatasi(_hata_metni(e, self.model))
 
@@ -132,11 +142,21 @@ class OllamaGomme(GommeSaglayici):
         sure = ayarlar.SORGU_GOMME_ZAMAN_ASIMI_SN if gorev == "sorgu" else None
         try:
             with _istek("/api/embed", govde, sure) as yanit:
-                vektorler = json.load(yanit)["embeddings"]
-        except (*_HATALAR, KeyError) as e:
+                veri = json.load(yanit)
+        except _HATALAR as e:
             raise GommeHatasi(_hata_metni(e, self.model))
+        if isinstance(veri, dict) and veri.get("error"):
+            raise GommeHatasi(f"Model hata verdi: {str(veri['error'])[:200]}")
+        vektorler = veri.get("embeddings") if isinstance(veri, dict) else None
+        if not isinstance(vektorler, list):          # Ollama çalışıyor ama yanıt beklenen biçimde değil
+            raise GommeHatasi("Modelden beklenmeyen bir yanıt geldi.")
+        if not all(isinstance(v, list) for v in vektorler):
+            raise GommeHatasi("Modelden beklenmeyen bir yanıt geldi.")
         if len(vektorler) != len(metinler):
             raise GommeHatasi("Model beklenenden farklı sayıda vektör döndürdü.")
         if any(len(v) != self.boyut for v in vektorler):
             raise GommeHatasi(f"Model {self.boyut} sayılık vektör vermedi; ayarlar.py'deki GOMME_BOYUTU'na bak.")
-        return [normallestir(v) for v in vektorler]
+        try:
+            return [normallestir(v) for v in vektorler]
+        except (TypeError, ValueError):          # sayı olmayan eleman
+            raise GommeHatasi("Modelden beklenmeyen bir yanıt geldi.")

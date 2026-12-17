@@ -88,7 +88,7 @@ class CalismaAlani:
 
     def dosyalar(self):
         """(okunabilir dosyaların göreli yolları, liste kesildi mi)"""
-        sonuc = klasor_tarama.tara(str(self.kok), sinir=5000)
+        sonuc = klasor_tarama.tara(str(self.kok), sinir=ayarlar.AJAN_TARAMA_SINIRI)
         if sonuc is None:
             raise AracHatasi("Klasör okunamadı.")
         ogeler, kesildi = sonuc

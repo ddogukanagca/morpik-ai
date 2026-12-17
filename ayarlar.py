@@ -33,6 +33,7 @@ AJAN_EN_FAZLA_KARAKTER = 36_000              # konuşma bunu aşarsa model baş 
 AJAN_OKUMA_SATIR = 250                       # dosya_oku bir seferde en fazla bu kadar satır verir
 AJAN_OKUMA_KARAKTER = 10_000
 AJAN_CIKTI_KARAKTER = 3000                   # test çıktısının modele giden son kısmı
+AJAN_TARAMA_SINIRI = 5000                # klasörde en fazla bu kadar öğe taranır
 AJAN_MAKS_DOSYA = 200                        # listede en fazla bu kadar dosya
 AJAN_ARAMA_SATIR = 40                        # kelime aramasında en fazla bu kadar satır
 AJAN_DOSYA_KB = 500                          # bundan büyük dosya okunmaz, değiştirilmez

@@ -66,6 +66,9 @@ class Hazirlik:
     bilgi: AramaBilgisi
     baglamli_soru: str | None = None    # None: uygun parça yok, soru olduğu gibi gider
     kullanilan: set = field(default_factory=set)   # cevapta numarası geçenler
+    # Aramanın bulduğu TÜM sonuçlar (bütçe kırpmasından önce). İlgili olanları ayıklayıp bütçeyi ondan
+    # sonra uygulamak için: ilgisiz uzun parçalar ilgili olanların yerini doldurmasın. Boşsa `sonuclar` kullanılır.
+    adaylar: list = field(default_factory=list, compare=False)
 
 
 def selamlasma_mi(soru):
@@ -178,4 +181,4 @@ class AkilliMod:
             return None
         sonuclar = self.motor.ara(alan_id, sorgu)
         baglamli, alinan = baglam_kur(soru, sonuclar)
-        return Hazirlik(sorgu, alinan, self.motor.bilgi, baglamli)
+        return Hazirlik(sorgu, alinan, self.motor.bilgi, baglamli, adaylar=list(sonuclar))

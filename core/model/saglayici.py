@@ -52,6 +52,10 @@ class SohbetSaglayici:
     ad = "taslak"
     model = ""
 
+    def hazir(self):
+        """Model şu an cevap verebilir durumda mı? Yoklaması olmayan sağlayıcılar hep hazır sayılır."""
+        return True
+
     def yanit_akisi(self, mesajlar, sistem_talimati="", araclar=None):
         """Mesaj listesini alır, cevabı parça parça (Parca) üretir.
 

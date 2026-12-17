@@ -39,19 +39,23 @@ class Sohbet:
     # ---------- Hangi sohbetteyiz? ----------
     def yeni_sohbet(self, alan_id=None):
         """Boş bir sohbete geç. Kayıt, ilk mesaj gidince açılır (boş sohbetler birikmesin)."""
-        if alan_id:
-            self.alan_id = alan_id
-        self.sohbet_id = None
-        self.gecmis = []
-        self.son_hazirlik, self.son_kaynaklar, self.son_bulunanlar = None, [], []
+        with self._kayit_kilidi:          # arka plandaki kayıt, yarım değişmiş duruma bakmasın
+            if alan_id:
+                self.alan_id = alan_id
+            self.sohbet_id = None
+            self.gecmis = []
+            self.son_hazirlik, self.son_kaynaklar, self.son_bulunanlar = None, [], []
 
     def ac(self, sohbet_id):
         """Eski bir sohbete dön: mesajlar veritabanından yüklenir ve konuşma kaldığı yerden sürer."""
-        self.sohbet_id = sohbet_id
-        self.alan_id = self.depo.sohbet_alani(sohbet_id) or self.alan_id   # sohbetin kendi dosyaları
-        self.gecmis = self.depo.mesajlari_getir(sohbet_id)
-        self.son_hazirlik, self.son_kaynaklar, self.son_bulunanlar = None, [], []
-        return list(self.gecmis)
+        # Arka plandaki kayıt (_kaydet) bitmeden okumak eski bir geçmiş getirir; o yüzden hepsi kilit altında.
+        # Alanlar okumalar bittikten sonra TEK SEFERDE değişir (yarım değişmiş durum görülmez).
+        with self._kayit_kilidi:
+            alan_id = self.depo.sohbet_alani(sohbet_id) or self.alan_id    # sohbetin kendi dosyaları
+            gecmis = self.depo.mesajlari_getir(sohbet_id)
+            self.sohbet_id, self.alan_id, self.gecmis = sohbet_id, alan_id, gecmis
+            self.son_hazirlik, self.son_kaynaklar, self.son_bulunanlar = None, [], []
+        return list(gecmis)
 
     def kaydi_ac(self, baslik):
         """İlk mesajdan önce klasör ya da dosya eklenirse sohbet hemen listede görünsün."""
@@ -59,11 +63,19 @@ class Sohbet:
             if self.depo and self.sohbet_id is None:
                 self.sohbet_id = self.depo.sohbet_ekle(self.alan_id, veritabani.baslik_uret(baslik))
 
-    def arama_alani(self):
+    def arama_alani(self, alan_id=None):
         """Nerede aranacak? Sohbete bir şey eklendiyse yalnız onlarda; eklenmediyse hepsinde."""
-        if self.depo and self.depo.alan_bos_mu(self.alan_id):
+        alan_id = self.alan_id if alan_id is None else alan_id
+        if self.depo and self.depo.alan_bos_mu(alan_id):
             return veritabani.TUM
-        return self.alan_id
+        return alan_id
+
+    def _son_yaz(self, gecmis, **alanlar):
+        """Arama/cevap bilgisini, hâlâ aynı sohbetteysek yazar (başka sohbete geçildiyse onunkini ezmez)."""
+        with self._kayit_kilidi:
+            if self.gecmis is gecmis:
+                for ad, deger in alanlar.items():
+                    setattr(self, ad, deger)
 
     def gonder(self, kullanici_metni):
         """Kullanıcı mesajını gönderir; cevabı parça parça (metin olarak) üretir.
@@ -75,8 +87,9 @@ class Sohbet:
             return
 
         # Cevap saniyeler sürer; bu sırada başka sohbete geçilirse cevap yine SORULDUĞU sohbete ait.
-        gecmis, alan_id, sohbet_id = self.gecmis, self.alan_id, self.sohbet_id
-        arama = self.arama_alani()
+        with self._kayit_kilidi:
+            gecmis, alan_id, sohbet_id = self.gecmis, self.alan_id, self.sohbet_id
+        arama = self.arama_alani(alan_id)
         soru = Mesaj("user", karar.mesaj)
         hazirlik = None
         if self.saglayici is None or self.yalniz_dosyadan:
@@ -89,7 +102,7 @@ class Sohbet:
                 hazirlik = self.akilli.hazirla(arama, soru.metin, list(gecmis))
             except Exception:
                 yield "[Dosyalarda arama yapılamadı; genel bilgiyle cevaplıyorum.]\n"
-        self.son_hazirlik = hazirlik
+        self._son_yaz(gecmis, son_hazirlik=hazirlik)      # arama sürerken başka sohbete geçildiyse ezmez
         gecmis.append(soru)
         # Dosya parçaları YALNIZ bu istekte modele gider; geçmişe ve veritabanına asıl soru yazılır.
         gonderilecek, talimat = list(gecmis), SISTEM_TALIMATI
@@ -122,9 +135,9 @@ class Sohbet:
             except SaglayiciHatasi as e:
                 hata = str(e)
                 yield f"\n[{e}]"
-                if self.yalniz_dosyadan and hazirlik and self.gecmis is gecmis:
+                if self.yalniz_dosyadan and hazirlik:
                     # Model cevap yazamasa da bulunan yerler gösterilir.
-                    self.son_kaynaklar = self._kartlar(hazirlik, range(1, len(hazirlik.sonuclar) + 1))
+                    self._son_yaz(gecmis, son_kaynaklar=self._kartlar(hazirlik, range(1, len(hazirlik.sonuclar) + 1)))
         finally:
             iz_gunlugu.kaydet(
                 self.iz_dosyasi, self.saglayici.ad, self.saglayici.model,
@@ -146,8 +159,7 @@ class Sohbet:
                 numaralar = list(range(1, min(2, len(hazirlik.sonuclar)) + 1))   # numara yazmayı unuttuysa
                 hazirlik.kullanilan = set(numaralar)
             kaynaklar = self._kartlar(hazirlik, numaralar)
-        if self.gecmis is gecmis:
-            self.son_kaynaklar = kaynaklar
+        self._son_yaz(gecmis, son_kaynaklar=kaynaklar)
         yield from self._kaydet(gecmis, alan_id, sohbet_id, soru.metin, tam_cevap, kaynaklar)
 
     def _modele_gidecekse(self, soru, gecmis, alan_id):
@@ -168,13 +180,13 @@ class Sohbet:
         if h is None:
             return None
         kelimeler = icerik_arama.konu_kelimeleri(h.sorgu)
-        ilgili = [s for s in h.sonuclar if icerik_arama.ilgili_mi(s, kelimeler)]
+        ilgili = [s for s in (h.adaylar or h.sonuclar) if icerik_arama.ilgili_mi(s, kelimeler)]
         baglamli, alinan = akilli_mod.baglam_kur(soru, ilgili)
         return replace(h, sonuclar=alinan, baglamli_soru=baglamli) if baglamli else None
 
     def _klasorden_cevaplanir(self, soru, alan_id):
         """Bu soru seçili klasörlerin listesinden cevaplanabiliyor mu ("kaç dosya var")?"""
-        if not klasor_sorulari.klasor_sorusu_mu(soru):
+        if not self.depo or not klasor_sorulari.klasor_sorusu_mu(soru):
             return False
         kokler = [k["yol"] for k in self.depo.klasorleri_listele(alan_id)]
         return bool(kokler) and klasor_sorulari.cevapla(soru, self.depo.klasor_ogeleri(alan_id), kokler) is not None
@@ -194,8 +206,7 @@ class Sohbet:
             yield f"[Arama yapılamadı ({type(e).__name__}).]"
             return
         gecmis.extend([soru, Mesaj("model", c.metin)])
-        if self.gecmis is gecmis:
-            self.son_hazirlik, self.son_kaynaklar, self.son_bulunanlar = c.hazirlik, c.kaynaklar, c.bulunanlar
+        self._son_yaz(gecmis, son_hazirlik=c.hazirlik, son_kaynaklar=c.kaynaklar, son_bulunanlar=c.bulunanlar)
         yield c.metin
         yield from self._kaydet(gecmis, alan_id, sohbet_id, soru.metin, c.metin, c.kaynaklar, c.bulunanlar)
 

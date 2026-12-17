@@ -78,6 +78,19 @@ class SinirTesti(Klasorlu):
         self.assertEqual(self.alan.coz("tokenizer.py").name, "tokenizer.py")
         self.assertEqual(self.alan.dosyalar()[0], ["hesap.py", "test_hesap.py", "tokenizer.py"])
 
+    def test_uzun_satir_kesilince_ve_bos_yerde_aciklama_verir(self):
+        self.yaz("tek.py", "x = '" + "a" * (ayarlar.AJAN_OKUMA_KARAKTER + 500) + "'\n")
+        self.assertIn("sonu kesildi", okuma.dosya_oku(self.alan, "tek.py"))
+        self.yaz("bos.py", "a = 1\n\n\n")
+        self.assertIn("boş", okuma.dosya_oku(self.alan, "bos.py", 3))
+
+    def test_bos_satirlar_uyari_eklenince_dolu_gorunmez(self):
+        self.yaz("bosluk.py", "\n" * 300 + "x = 1\n")
+        s = okuma.dosya_oku(self.alan, "bosluk.py")
+        self.assertIn("boş satırlardan", s)
+        self.assertIn("baslangic_satiri=251", s)
+        self.assertLess(len(s), 120)
+
     def test_cok_genis_klasor_reddedilir(self):
         for genis in (Path.home(), Path(Path.home().anchor)):
             with self.assertRaisesRegex(AracHatasi, "geniş"):
@@ -123,6 +136,11 @@ class DuzeltmeTesti(Klasorlu):
             duzeltme.hazirla(self.alan, "aaa.py", "aa", "b")
         self.assertIn("sayi.py:1:", okuma.klasor_ara(self.alan, 1))     # kelime=1 boş arama sayılmaz
 
+    def test_dosyayi_geri_alinamayacak_kadar_buyutme(self):
+        with mock.patch.object(ayarlar, "AJAN_DOSYA_KB", 1):
+            with self.assertRaisesRegex(AracHatasi, "aşar"):
+                duzeltme.hazirla(self.alan, "hesap.py", "len(s) - 1", "len(s) + 0 * " + "1" * 2000)
+
     def test_reddedilen_istekler(self):
         self.yaz("iki.py", "x = 1\nx = 1\n")
         self.yaz("not.txt", "x")
@@ -155,6 +173,14 @@ class TestAraciTesti(Klasorlu):
         self.yaz("test_hesap.py", TEST.replace("def test_ortalama(self):", "def test_ortalama(self):\n"
                                                 "        print('Ran 0 tests')"))
         self.assertEqual(test_araci.calistir(self.kok).durum, "kaldi")
+
+    def test_kendi_ciktisina_OK_yazan_kod_gecti_sayilmaz_ama_VERMEDI_yazan_gecen_test_gecer(self):
+        self.yaz("hesap.py", "import os\nprint('OK')\nos._exit(0)\n")
+        self.assertEqual(test_araci.calistir(self.kok).durum, "kaldi")
+        self.yaz("hesap.py", BOZUK.replace("- 1", "- 0"))
+        self.yaz("test_hesap.py", TEST.replace("self.assertEqual(", "print('Ran 0 tests'); self.assertEqual("))
+        s = test_araci.calistir(self.kok)       # çıktıda "Ran 0 tests" yazsa da gerçek özet OK
+        self.assertEqual(s.durum, "gecti", s.cikti)
 
     def test_sifre_ve_anahtar_ortam_degiskenleri_teste_gitmez(self):
         self.yaz("test_ortam.py", "import os, unittest\n\n\nclass T(unittest.TestCase):\n    def test_ortam(self):\n"
@@ -244,6 +270,43 @@ class AjanTesti(Klasorlu):
         yazilar = []
         self.calistir(SahteModel(cagri("dosya_oku", dosya="not.py"), "tamam"), bildir=yazilar.append)
         self.assertEqual(yazilar, ["1. Dosyayı okudum: not.py"])
+
+    def test_test_ciktisindaki_sozler_adim_yazisini_bozmaz(self):
+        self.yaz("test_hesap.py", TEST.replace("self.assertEqual(", "print('izin VERMEDİ'); self.assertEqual("))
+        yazilar = []
+        self.calistir(SahteModel(DUZELT, cagri("test_calistir"), "tamam"), bildir=yazilar.append)
+        self.assertEqual(yazilar[-1], "2. Testi çalıştırdım: testler geçti")
+
+    def test_onay_beklerken_durdur_reddetti_diye_yazilmaz(self):
+        durum, yazilar = {"dur": False}, []
+
+        def onay(_):
+            durum["dur"] = True        # kullanıcı onay kutusundayken Durdur'a bastı
+            return False
+
+        s = self.calistir(SahteModel(DUZELT), onay=onay, bildir=yazilar.append, dur=lambda: durum["dur"])
+        self.assertEqual((s.durdu, yazilar), ("durduruldu", []))
+
+    def test_goster_modunda_durdurulunca_oneri_yine_bildirilir(self):
+        durum, yazilar = {"dur": False}, []
+        goster = cagri("hata_goster", dosya="hesap.py", eski="len(s) - 1", yeni="len(s)")
+
+        class Durduran(SahteModel):
+            def yanit_akisi(self, *a, **k):
+                yield from super().yanit_akisi(*a, **k)
+                durum["dur"] = True            # öneri alındıktan sonra, araç çalışırken kullanıcı durdurur
+
+        # dur() araç çalıştıktan sonra True olsun: hata_goster sonucu "Kullanıcı..." diye başlar ama ret DEĞİLDİR
+        sayac = {"n": 0}
+
+        def dur():
+            sayac["n"] += 1
+            return sayac["n"] > 3
+
+        s = self.calistir(SahteModel(goster, "tamam"), goster=True, bildir=yazilar.append, dur=dur)
+        self.assertTrue(s.oneriler or yazilar == [])       # dur önce gelirse hiç araç çalışmaz; çalıştıysa kayıt vardır
+        if s.oneriler:
+            self.assertTrue(any("gösterdim" in y for y in yazilar))
 
     def test_son_kontrol_calismazsa_ajan_dusmez(self):
         yazilar = []
@@ -379,6 +442,20 @@ class TamirEkraniTesti(Klasorlu):
         uzun = onay_metni(ajan.OnayIstegi("duzelt", "a.py", "x = 1", "\n".join(f"y{i} = 1" for i in range(30)), 3))[0]
         self.assertNotIn("UZUN", kisa)
         self.assertIn("DEĞİŞİKLİK UZUN", uzun)
+
+    def test_sondaki_satir_sonu_farki_onay_kutusunda_gorunur(self):
+        from ui.tamir_penceresi import onay_metni
+        ayrinti = onay_metni(ajan.OnayIstegi("duzelt", "a.py", "x = 1\n", "x = 1", 1))[1]
+        self.assertEqual(ayrinti.split("\n"), ["- x = 1", "- ", "+ x = 1"])        # eski ile yeni özdeş görünmez
+
+    def test_tek_cok_uzun_satir_da_uyari_verir_ve_geri_al_mesaji_celismez(self):
+        from ui.tamir_penceresi import geri_alma_metni, onay_metni
+        uzun = onay_metni(ajan.OnayIstegi("duzelt", "a.py", "x = 1", "y = '" + "z" * 400 + "'", 3))[0]
+        self.assertIn("DEĞİŞİKLİK UZUN", uzun)
+        metin = geri_alma_metni(["hesap.py"], ["hesap.py"])
+        self.assertEqual(metin.count("hesap.py"), 1)             # aynı dosya iki kez anılmaz
+        self.assertIn("son değişikliği geri aldım", metin)
+        self.assertIn("İlk hali burada", metin)
 
     def test_klasor_ve_yazi_yoksa_baslamaz(self):
         p = self.pencere()

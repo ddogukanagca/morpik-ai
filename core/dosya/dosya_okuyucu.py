@@ -5,6 +5,7 @@ Hatalar DosyaHatasi olarak, kullanıcıya gösterilebilecek Türkçe mesajla gel
 """
 import hashlib
 import logging
+import posixpath
 import re
 import zipfile
 from pathlib import Path
@@ -151,6 +152,25 @@ def _resim_oku(yol):
 
 _SLAYT = re.compile(r"ppt/slides/slide(\d+)\.xml")
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+_P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+
+
+def _slayt_sirasi(z):
+    """Slaytların SUNUMDAKİ sırası ([zip içindeki yollar]). Slaytlar sürüklenip yeri değiştiyse dosya adı
+    (slide15.xml) sırayı vermez. Okunamazsa None: çağıran dosya adındaki numaraya döner."""
+    try:
+        hedefler = {r.get("Id"): r.get("Target") for r in ElementTree.fromstring(z.read("ppt/_rels/presentation.xml.rels"))}
+        adlar = set(z.namelist())
+        sirali = []
+        for s in ElementTree.fromstring(z.read("ppt/presentation.xml")).iter(f"{_P}sldId"):
+            hedef = (hedefler.get(s.get(f"{_R}id")) or "").replace("\\", "/")
+            yol = posixpath.normpath(hedef[1:] if hedef.startswith("/") else posixpath.join("ppt", hedef))
+            if _SLAYT.fullmatch(yol) and yol in adlar:
+                sirali.append(yol)
+        return sirali[:ayarlar.MAKS_SLAYT] or None
+    except Exception:
+        return None
 
 
 def _pptx_oku(yol):
@@ -159,20 +179,29 @@ def _pptx_oku(yol):
         with zipfile.ZipFile(yol) as z:
             if sum(i.file_size for i in z.infolist()) > ayarlar.MAKS_ACIK_MB * 1024 * 1024:
                 raise DosyaHatasi(f"{yol.name} açıldığında çok büyük, eklenmedi.")
-            slaytlar = {int(m.group(1)): ad for ad in z.namelist() if (m := _SLAYT.fullmatch(ad))}
-            # Slayt numarası dosya adından gelir; uydurma dev bir numara belleği doldurmasın.
+            sirali = _slayt_sirasi(z)
+            if sirali:         # sunumdaki gerçek sıra: "Slayt 3" ekranda üçüncü slayttır
+                slaytlar = {n: ad for n, ad in enumerate(sirali, start=1)}
+            else:
+                slaytlar = {int(m.group(1)): ad for ad in z.namelist() if (m := _SLAYT.fullmatch(ad))}
+            # Numara uydurma dev bir değer olsa da bellek dolmasın.
             sayfalar = [""] * max((n for n in slaytlar if 0 < n <= ayarlar.MAKS_SLAYT), default=0)
             toplam = 0
             for no, ad in sorted(slaytlar.items()):
                 if not 0 < no <= len(sayfalar):
                     continue
                 kok = ElementTree.fromstring(z.read(ad))
-                satirlar = ["".join(t.text or "" for t in p.iter(f"{_A}t")) for p in kok.iter(f"{_A}p")]
+                satirlar = ["".join((e.text or "") if e.tag == f"{_A}t" else " "          # satır sonu: kelimeler yapışmasın
+                                    for e in p.iter() if e.tag in (f"{_A}t", f"{_A}br", f"{_A}tab"))
+                            for p in kok.iter(f"{_A}p")]
                 sayfalar[no - 1] = "\n".join(s for s in satirlar if s.strip())
                 toplam += len(sayfalar[no - 1])
                 _boyut_denetle(yol, toplam)
     except DosyaHatasi:
         raise
+    except OSError as e:            # başka program kilitlemiş olabilir: dosya bozuk sayılmaz, sonra denenir
+        raise DosyaHatasi(f"{yol.name} şu an açılamadı ({type(e).__name__}); sonra tekrar denenecek.",
+                          gecici=True)
     except Exception as e:
         raise DosyaHatasi(f"{yol.name} okunamadı ({type(e).__name__}).")
     _boyut_denetle(yol, sum(len(s) for s in sayfalar))
@@ -195,12 +224,22 @@ def _docx_oku(yol):
         belge = Document(str(yol))
         paragraflar = [p.text for p in belge.paragraphs]
         for tablo in belge.tables:           # tablo hücrelerindeki yazı da aranabilsin
+            gorulen = {}                       # birleştirilmiş hücre (yatay ya da dikey) bütün tabloda bir kez alınır
             for satir in tablo.rows:
-                hucreler = [h.text.strip() for h in satir.cells if h.text.strip()]
+                hucreler = []
+                for h in satir.cells:
+                    if id(h._tc) in gorulen:
+                        continue
+                    gorulen[id(h._tc)] = h._tc        # nesne tutulur: kimlik numarası başkasına geçmesin
+                    if h.text.strip():
+                        hucreler.append(h.text.strip())
                 if hucreler:
                     paragraflar.append(" | ".join(hucreler))
     except DosyaHatasi:
         raise
+    except OSError as e:
+        raise DosyaHatasi(f"{yol.name} şu an açılamadı ({type(e).__name__}); sonra tekrar denenecek.",
+                          gecici=True)
     except Exception as e:
         raise DosyaHatasi(f"{yol.name} okunamadı ({type(e).__name__}).")
     paragraflar = [p for p in paragraflar if p.strip()]   # numaralar boş olmayan paragrafları sayar

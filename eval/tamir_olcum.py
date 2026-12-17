@@ -43,8 +43,9 @@ def dene(saglayici, ad, sikayet, goster, ayrinti):
         sure = time.perf_counter() - bas
         if goster:                       # gösterilen değişikliği biz uygulayıp sınıyoruz
             for o in s.oneriler:
-                try:
-                    duzeltme.uygula(alan, o, Path(gecici) / "yedek")
+                try:                     # her öneri, öncekilerden sonraki dosyaya göre yeniden hazırlanır
+                    taze = duzeltme.hazirla(alan, o.dosya, o.eski, o.yeni)
+                    duzeltme.uygula(alan, taze, Path(gecici) / "yedek")
                 except Exception:        # iki öneri çakıştıysa biri yeter
                     pass
         shutil.copy(BURASI / "tamir_gizli" / f"{ad}.py", kok / "test_zz_gizli.py")

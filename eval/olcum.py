@@ -19,6 +19,7 @@ from pathlib import Path
 import ayarlar
 from core import yerel_cevap
 from core.arama import gommeleme
+from core.arama.metin_isleme import turkce_kucuk
 from core.arama.motor import AramaMotoru
 from core.dosya import indeksleme
 from core.model.akilli_mod import AkilliMod
@@ -87,7 +88,7 @@ def main():
                 yok_dogru += dogru
             else:
                 var += 1
-                dogru = any(beklenen.lower() in ad.lower() for ad in adlar)
+                dogru = any(turkce_kucuk(beklenen) in turkce_kucuk(ad) for ad in adlar)
                 var_dogru += dogru
             if a.ayrinti or not dogru:
                 _yaz(f"  {'✓' if dogru else '✗'} {s['soru']}  ->  {[ad[:45] for ad in adlar[:3]] or 'bulamadım'}")

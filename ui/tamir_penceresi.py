@@ -1,5 +1,6 @@
 """Kod tamiri penceresi: klasör seç, hatayı yaz; Morpik adım adım bakar, her değişiklikten ve
 testten önce burada onay ister. İş ui/isler.py'deki TamirIsi'nde, kurallar core/tools'ta."""
+import re
 import time
 from pathlib import Path
 
@@ -25,6 +26,8 @@ QWidget#onay {{ background: {ayarlar.RENK_YUZEY}; }}
 """
 
 
+_SATIR_SONU = re.compile(r"\r?\n|[\u2028\u2029]")
+SATIR_KARAKTER = 60   # kutuda bir satıra yaklaşık bu kadar karakter sığar
 SIGAN_SATIR = 6       # 160 piksellik onay kutusuna rahat sığan satır sayısı
 
 
@@ -34,11 +37,30 @@ def onay_metni(istek):
         return ("Testleri çalıştırayım mı?",
                 "Bu, seçtiğin klasördeki Python kodunu bilgisayarında çalıştırır.\n"
                 "Güvenmediğin bir klasörde onaylama.")
-    satirlar = [f"- {s}" for s in istek.eski.split("\n")] + [f"+ {s}" for s in istek.yeni.split("\n")]
+    # Kutu \u2028 gibi ayırıcıları da satır sonu sayar; sondaki "\n" boş satır olarak görünür kalır
+    # (yoksa "x = 1\n" ile "x = 1" aynı görünürdü).
+    satirlar = [f"- {s}" for s in _SATIR_SONU.split(istek.eski)] + [f"+ {s}" for s in _SATIR_SONU.split(istek.yeni)]
     soru = f"{istek.dosya}, {istek.satir}. satır değişsin mi?  (- şu an, + yeni)"
-    if len(satirlar) > SIGAN_SATIR:         # kutuya sığmayan kısım gözden kaçmasın
-        soru += f"\nDEĞİŞİKLİK UZUN ({len(satirlar)} satır): onaylamadan önce kutuyu sonuna kadar kaydır."
+    gorsel = sum(max(1, -(-len(s) // SATIR_KARAKTER)) for s in satirlar)      # uzun satır kutuda sarılır
+    if gorsel > SIGAN_SATIR:                # kutuya sığmayan kısım gözden kaçmasın
+        soru += f"\nDEĞİŞİKLİK UZUN ({gorsel} satır): onaylamadan önce kutuyu sonuna kadar kaydır."
     return (soru, "\n".join(satirlar))
+
+
+def geri_alma_metni(alinan, alinamayan):
+    """Geri al düğmesinin sonucu. Aynı dosya iki listede ise (son değişiklik alındı, öncekine sen elle
+    dokunduğun için dokunulmadı) çelişkili görünmesin diye ayrı anlatılır."""
+    kismen = [d for d in alinan if d in alinamayan]
+    alinan = [d for d in alinan if d not in kismen]
+    alinamayan = [d for d in alinamayan if d not in kismen]
+    metin = f"Geri aldım: {', '.join(alinan)}." if alinan else ""
+    if kismen:
+        metin += (f" {', '.join(kismen)}: son değişikliği geri aldım; daha önceki değişikliğe dokunamadım "
+                  f"(dosya sonradan değişmiş). İlk hali burada: {ayarlar.AJAN_YEDEK_KLASORU}")
+    if alinamayan:
+        metin += (f" {', '.join(alinamayan)} sonradan değişmiş, dokunmadım; eski hali burada: "
+                  f"{ayarlar.AJAN_YEDEK_KLASORU}")
+    return metin.strip()
 
 
 class TamirPenceresi(QWidget):
@@ -245,11 +267,7 @@ class TamirPenceresi(QWidget):
         except AracHatasi as e:
             self.durum.setText(str(e))
             return
-        metin = f"Geri aldım: {', '.join(alinan)}." if alinan else ""
-        if alinamayan:
-            metin += (f" {', '.join(alinamayan)} sonradan değişmiş, dokunmadım; eski hali burada: "
-                      f"{ayarlar.AJAN_YEDEK_KLASORU}")
-        self._morpik_balonu().yaz(metin.strip())
+        self._morpik_balonu().yaz(geri_alma_metni(alinan, alinamayan))
         self._geri_alinabilir = []
         self.geri_dugmesi.hide()
 

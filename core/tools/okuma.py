@@ -22,12 +22,12 @@ def klasor_ara(alan, kelime=""):
         return "Dosyalar:\n" + "\n".join(adlar) + ek
     aranan, bulunan = kelime.casefold(), []
     for ad in adlar:
-        if aranan in ad.casefold():
-            bulunan.append(f"{ad} (dosya adı)")
         try:
-            satirlar = metni_oku(alan.kok / ad).split("\n")
+            satirlar = metni_oku(alan.coz(ad)).split("\n")     # her dosya sınır denetiminden yine geçer
         except AracHatasi:
             continue
+        if aranan in ad.casefold():
+            bulunan.append(f"{ad} (dosya adı)")
         for no, satir in enumerate(satirlar, 1):
             if aranan in satir.casefold():
                 bulunan.append(f"{ad}:{no}: {satir.strip()[:120]}")
@@ -50,7 +50,10 @@ def dosya_oku(alan, dosya, baslangic_satiri=1):
     while len(parca) > 1 and len("\n".join(parca)) > ayarlar.AJAN_OKUMA_KARAKTER:
         parca.pop()
     metin = "\n".join(parca)[:ayarlar.AJAN_OKUMA_KARAKTER]
+    uyari = "\n(bu satır çok uzundu, sonu kesildi)" if len("\n".join(parca)) > len(metin) else ""
     son = bas + len(parca) - 1
-    if son < len(satirlar):
-        metin += f"\n(devamı var: baslangic_satiri={son + 1})"
-    return metin or "(dosya boş)"
+    devam = f"(devamı var: baslangic_satiri={son + 1})" if son < len(satirlar) else ""
+    if not metin.strip():            # uyarılar eklenmeden ÖNCE bakılır: yoksa hep dolu görünür
+        bos = "(dosya boş)" if len(satirlar) <= 1 and not satirlar[0] else "(burası boş satırlardan oluşuyor)"
+        return f"{bos} {devam}".strip()
+    return metin + uyari + (f"\n{devam}" if devam else "")

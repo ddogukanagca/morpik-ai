@@ -33,12 +33,14 @@ class MaskotPenceresi(QWidget):
         self._pencere_baslangic = None
         self._surukleniyor = False
         self._ustte = True
+        self._bayrak_degisiyor = False     # "Her zaman üstte" değişirken pencere kısa süre gizlenir
         self._zipliyor = False
 
         self._konumu_yukle()
 
     def hideEvent(self, olay):
-        self.gizlendi.emit()
+        if not self._bayrak_degisiyor:     # bayrak değişimindeki geçici gizlenme sohbeti kapatmasın
+            self.gizlendi.emit()
         super().hideEvent(olay)
 
     # ---------- Çizim ----------
@@ -125,9 +127,13 @@ class MaskotPenceresi(QWidget):
             return
         self._ustte = acik
         gorunuyordu = self.isVisible()
-        self.setWindowFlag(Qt.WindowStaysOnTopHint, acik)
-        if gorunuyordu:      # gizli maskot kendiliğinden ortaya çıkmasın
-            self.show()  # bayrak değişince pencerenin yeniden gösterilmesi gerekir
+        self._bayrak_degisiyor = True
+        try:
+            self.setWindowFlag(Qt.WindowStaysOnTopHint, acik)
+            if gorunuyordu:      # gizli maskot kendiliğinden ortaya çıkmasın
+                self.show()  # bayrak değişince pencerenin yeniden gösterilmesi gerekir
+        finally:
+            self._bayrak_degisiyor = False
 
     # ---------- Konum ----------
     def ekran_alani(self, ekran=None):

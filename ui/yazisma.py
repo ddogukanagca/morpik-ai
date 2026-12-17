@@ -11,12 +11,33 @@ import ayarlar
 
 _UZUN_PARCA = re.compile(r"\S{18,}")   # boşluksuz uzun ad/yol: balona sığması için bölünebilir olmalı
 _ATIF = re.compile(r"(?<![\w\])])\[\d+(?:\s*[,–-]\s*\d+)*\]")    # [1], [1, 2]; "x[0]" değil
-_BOLME_YERI = re.compile(r"(?<=[_\-./\\])|(?<=[^_\-./\\]{14})(?=[^_\-./\\])")
+_AYRAC = "_-./\\"
+_SIFIR_BOSLUK = "\u200b"
+_BOLME_UZUNLUGU = 14
+_ISARET = "*`[]"        # **kalın**, `kod`, [1] işaretlerinin yanına bölme noktası girmez
 
 
 def _bolunebilir(metin):
-    """Uzun kelimelerin içine görünmez bölme noktaları (sıfır genişlikli boşluk) koyar."""
-    return _UZUN_PARCA.sub(lambda m: "​".join(p for p in _BOLME_YERI.split(m.group()) if p), metin)
+    """Uzun kelimelerin içine görünmez bölme noktaları (sıfır genişlikli boşluk) koyar:
+    ayraçtan (_ - . / \\) sonra ve ayraçsız koşuda her 14 karakterde bir (a=1,b=2,... gibi dizilerde de).
+    Nokta ** ` [ ] işaretlerinin yanına girmez; böylece kalın yazı ve [1] atıfları bozulmaz."""
+    def bol(m):
+        s, cikti, kosu = m.group(), [], 0
+        for i, h in enumerate(s):
+            cikti.append(h)
+            sonraki = s[i + 1] if i + 1 < len(s) else ""
+            onceki = s[i - 1] if i else ""
+            aralik = h == "-" and onceki.isdigit() and sonraki.isdigit()       # [1-3] atfı bölünmesin
+            if h in _AYRAC and sonraki.isalnum() and not aralik:
+                cikti.append(_SIFIR_BOSLUK)
+                kosu = 0
+            else:                    # ardışık ayraçlar ("-----") da diğer uzun koşular gibi 14'te bölünür
+                kosu += 1
+                if kosu >= _BOLME_UZUNLUGU and sonraki and h not in _ISARET and sonraki not in _ISARET:
+                    cikti.append(_SIFIR_BOSLUK)
+                    kosu = 0
+        return "".join(cikti)
+    return _UZUN_PARCA.sub(bol, metin)
 
 
 def _bicimle(metin):
@@ -117,6 +138,7 @@ class Ek(QWidget):
         self.dugme.setCursor(Qt.PointingHandCursor)
         self.dugme.clicked.connect(lambda: self.ac(not self.icerik.isVisibleTo(self)))
         self.icerik = Balon(False, "ek")
+        self.icerik.bicimli = False      # dosya adları ve alıntılar olduğu gibi görünür ("- a.pdf" madde olmaz)
         self.icerik.hide()
         duzen = QVBoxLayout(self)
         duzen.setContentsMargins(0, 0, 0, 0)

@@ -69,10 +69,15 @@ def sorguyu_ayir(soru):
     return terimler, klasor_soruluyor
 
 
-def haftalar(ad):
-    """Dosya adındaki hafta numaraları. "Hafta 9", "h9lab", "h910kasm" (9. hafta, 10 Kasım) anlaşılır."""
+def haftalar(ad, kisa=True):
+    """Dosya adındaki hafta numaraları. "Hafta 9", "9. Hafta", "h9lab", "h910kasm" (9. hafta, 10 Kasım)
+    anlaşılır. kisa=False: yalnız "hafta" sözcüklü kalıplar ("2025_H1" klasörü 1. hafta sayılmasın)."""
     sonuc = set()
-    for m in re.finditer(rf"(?:hafta|(?<![a-z])h)[ _\-]*(\d+)({_AY})?", sade(ad)):
+    for m in re.finditer(r"(?<![a-z\d.])(\d{1,2})(?:\.[ ]*|[ ]+)hafta", sade(ad)):         # "9. Hafta - Süreçler"
+        if 1 <= int(m.group(1)) <= 16:
+            sonuc.add(int(m.group(1)))
+    on_ek = r"(?:hafta|(?<![a-z])h)" if kisa else "hafta"
+    for m in re.finditer(rf"{on_ek}[ _\-]*(\d+)({_AY})?", sade(ad)):
         rakam, ay = m.group(1), m.group(2)
         if ay and len(rakam) > 1:       # rakamlar hafta+gün bitişik: "137aralik" -> 13. hafta, 7 Aralık
             for i in range(1, len(rakam)):
@@ -162,7 +167,8 @@ def _hazirla(kok, oge):
     kok_ad, uzanti = (ad, "") if oge.klasor_mu else os.path.splitext(ad)
     return (Bulunan(os.path.join(kok, oge.goreli), ad, " › ".join(klasorler), oge.klasor_mu, oge.degisme),
             _kelimeler(kok_ad), [s for p in klasorler for s in _kelimeler(p)],
-            uzanti.lstrip(".").lower(), haftalar(kok_ad))
+            uzanti.lstrip(".").lower(), haftalar(kok_ad),
+            set().union(*(haftalar(p, kisa=False) for p in klasorler)))      # bulunduğu klasörlerin haftaları ("Hafta 9\\sunum.pdf")
 
 
 def bul(soru, ogeler, adet):
@@ -173,10 +179,12 @@ def bul(soru, ogeler, adet):
         return BulmaSonucu([])
     hazir = [_hazirla(kok, oge) for kok, oge in ogeler]
 
-    def puanla(tur, deger, h):
-        _, ad_sozcukleri, klasor_sozcukleri, uzanti, hafta = h
+    def puanla(tur, deger, h, klasorden=False):
+        _, ad_sozcukleri, klasor_sozcukleri, uzanti, hafta, ust_hafta = h
         if tur == "hafta":
-            return 1.0 if int(deger) in hafta else 0.0
+            if int(deger) in hafta:
+                return 1.0
+            return 0.8 if klasorden and int(deger) in ust_hafta else 0.0
         if uzanti and uzanti in _tur_uzantilari(deger):
             return 0.9
         return max(_kelime_puani(deger, ad_sozcukleri, 4),
@@ -197,6 +205,11 @@ def bul(soru, ogeler, adet):
     for h in hazir:
         b = h[0]
         puanlar = [puanla(tur, deger, h) for tur, deger in aranan]
+        # "hafta 9 sunum": Hafta 9 klasöründeki sunum.pdf de hafta terimini tutar (klasör sözcüğü gibi 0.8) AMA
+        # yalnız diğer terim de tutuyorsa; yoksa klasördeki bütün dosyalar sonuca dökülürdü.
+        if any(p for (tur, _), p in zip(aranan, puanlar) if tur != "hafta"):
+            puanlar = [puanla(tur, deger, h, True) if tur == "hafta" else p
+                       for (tur, deger), p in zip(aranan, puanlar)]
         tutan = sum(1 for p in puanlar if p)
         if tutan:
             adaylar.append((tutan, sum(puanlar), b.klasor_mu == klasor_soruluyor, b, puanlar))

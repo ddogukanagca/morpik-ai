@@ -65,6 +65,8 @@ def hazirla(alan, dosya, eski, yeni):
         raise AracHatasi(f"'eski' metni dosyada {sayi} kez geçiyor; üst ya da alt satırı da ekle.")
     satir = metin[:ilk].count("\n") + 1
     sonraki = bom + metin.replace(eski, yeni).replace("\n", satir_sonu).encode("utf-8")
+    if len(sonraki) > ayarlar.AJAN_DOSYA_KB * 1024:       # sonra geri alınamayacak kadar büyümesin
+        raise AracHatasi(f"Değişiklikten sonra dosya {ayarlar.AJAN_DOSYA_KB} KB'ı aşar; yapılmadı.")
     return Degisiklik(goreli, eski, yeni, satir, onceki, sonraki)
 
 

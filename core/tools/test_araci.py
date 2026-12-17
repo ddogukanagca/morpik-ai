@@ -12,8 +12,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import ayarlar
+from core.tools.alan import _sade
 
 _PENCERESIZ = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# unittest'in son satırları:  "Ran 3 tests in 0.002s" + boş satır + "OK" (ya da "FAILED (failures=1)")
+_OZET = re.compile(r"^Ran (\d+) tests? in [\d.]+s[ \t]*\n\s*\n(OK|FAILED|NO TESTS RAN)\b", re.MULTILINE)
 GIZLI_ORTAM = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "SIFRE", "PAROLA")
 
 
@@ -46,7 +49,7 @@ def calistir(klasor, sure_sn=None, dur=None):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as gecici:
         # Şifre/anahtar/token taşıyan ortam değişkenleri, çalışan koda verilmez.
         ortam = {ad: d for ad, d in os.environ.items()
-                 if not any(k in ad.upper() for k in GIZLI_ORTAM)}
+                 if not any(k in _sade(ad).upper() for k in GIZLI_ORTAM)}
         ortam.update(PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
                      # Klasördeki eski .pyc dosyaları okunmasın; yenisi de klasöre yazılmasın.
                      PYTHONPYCACHEPREFIX=os.path.join(gecici, "pyc"))
@@ -74,11 +77,14 @@ def calistir(klasor, sure_sn=None, dur=None):
     if kesildi:
         return TestSonucu(kesildi, cikti)
     kod = surec.returncode
-    if kod == 5 or (kod == 0 and "Ran 0 tests" in cikti):
+    # "Geçti" için çıkış kodu yetmez: unittest sonda "Ran N tests in ...s" ve altında OK/FAILED yazar.
+    # Kod testin ortasında sessizce çıkıp (os._exit(0)) ya da kendi çıktısına "OK" yazarak taklit
+    # edemesin diye YALNIZ en sondaki özet okunur.
+    ozet = _OZET.findall(cikti)
+    sayi, durum = (int(ozet[-1][0]), ozet[-1][1]) if ozet else (None, None)
+    if kod == 5 or (kod == 0 and (sayi == 0 or durum == "NO TESTS RAN")):
         return TestSonucu("yok", cikti)
-    # "Geçti" için çıkış kodu yetmez: unittest her başarıda sonda "OK" yazar. Kod testin ortasında
-    # sessizce çıkıp (ör. os._exit(0)) hiç test çalıştırmadan 0 döndürürse buna güvenilmez.
-    basarili = kod == 0 and re.search(r"^OK\b", cikti, re.MULTILINE) is not None
+    basarili = kod == 0 and sayi is not None and sayi >= 1 and durum == "OK"
     return TestSonucu("gecti" if basarili else "kaldi", cikti)
 
 
