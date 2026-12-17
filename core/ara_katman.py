@@ -1,7 +1,7 @@
 """Ara katman: kullanıcı mesajı modele gitmeden önce sırayla bu süzgeçlerden geçer.
 
-KANCA: Proje 3'teki koruma filtresi (guardrail) buraya takılacak. Şimdilik tek süzgeç var
-(boş mesajı engelle). Ekranı bilmez.
+Kullanıcı mesajı süzgeçleri burada. Koruma kalkanı (core/koruma/) bu kancaya takılır; dosya parçası,
+araç sonucu ve cevap süzgeçleri de aynı `Karar` biçimini kullanır. Ekranı bilmez.
 """
 from dataclasses import dataclass
 
@@ -11,6 +11,7 @@ class Karar:
     izin_var: bool
     mesaj: str          # izin varsa (belki düzeltilmiş) mesaj; yoksa kullanıcıya gösterilecek neden
     kural: str = ""     # hangi süzgeç karar verdi (iz günlüğü için)
+    degisti: bool = False   # izin var ama süzgeç metne dokundu (ör. gizli değer maskelendi)
 
 
 def bos_mesaj_kontrolu(mesaj):

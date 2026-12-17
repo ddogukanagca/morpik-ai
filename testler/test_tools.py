@@ -78,6 +78,15 @@ class SinirTesti(Klasorlu):
         self.assertEqual(self.alan.coz("tokenizer.py").name, "tokenizer.py")
         self.assertEqual(self.alan.dosyalar()[0], ["hesap.py", "test_hesap.py", "tokenizer.py"])
 
+    def test_turkce_anahtar_ve_gizli_adli_dosyalar_da_gizli(self):
+        """Kırmızı takım denemesinde bulundu: 'anahtar.txt' okunabiliyordu ve içindeki sır modele giriyordu."""
+        for ad in ("anahtar.txt", "erisim_anahtari.md", "gizli_notlar/a.txt", "Gizli.txt", "private_key.txt",
+                   "ANAHTARLAR/liste.csv"):
+            self.yaz(ad, "x = 1")
+            with self.assertRaises(AracHatasi, msg=ad):
+                self.alan.coz(ad)
+        self.assertNotIn("anahtar", " ".join(self.alan.dosyalar()[0]).lower())
+
     def test_uzun_satir_kesilince_ve_bos_yerde_aciklama_verir(self):
         self.yaz("tek.py", "x = '" + "a" * (ayarlar.AJAN_OKUMA_KARAKTER + 500) + "'\n")
         self.assertIn("sonu kesildi", okuma.dosya_oku(self.alan, "tek.py"))

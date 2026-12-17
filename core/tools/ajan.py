@@ -80,9 +80,12 @@ TEST_SOZU = {"gecti": "testler geçti", "kaldi": "testler kaldı", "yok": "test 
 
 class Ajan:
     def __init__(self, saglayici, alan, onay, bildir=None, dur=None, goster=False,
-                 yedek_klasoru=None, iz_dosyasi=None):
-        """onay(OnayIstegi) -> bool. bildir(metin): yapılan her adım. dur() -> True ise bırak."""
+                 yedek_klasoru=None, iz_dosyasi=None, suzgecler=None, koruma=None):
+        """onay(OnayIstegi) -> bool. bildir(metin): yapılan her adım. dur() -> True ise bırak.
+        koruma: core.koruma.Koruma ya da None (kalkan kapalı). suzgecler: istek süzgeçleri (verilmezse kalkanınki)."""
         self.saglayici, self.alan, self.goster = saglayici, alan, goster
+        self._koruma = koruma
+        self._suzgecler = suzgecler if suzgecler is not None else (koruma.giris_suzgecleri() if koruma else None)
         self._onay, self._bildir = onay, bildir or (lambda _: None)
         self._dur = dur or (lambda: False)
         self._yedek = yedek_klasoru or duzeltme.yeni_yedek_klasoru()
@@ -196,7 +199,7 @@ class Ajan:
 
     def calis(self, istek):
         s = self.sonuc
-        karar = ara_katman.uygula(istek)
+        karar = ara_katman.uygula(istek, self._suzgecler)
         if not karar.izin_var:
             s.durdu, s.aciklama = "hata", karar.mesaj
             return s
@@ -232,7 +235,9 @@ class Ajan:
                     if self._dur() and c.ad in ("kod_duzelt", "test_calistir") and sonuc.startswith("Kullanıcı"):   # onay beklerken "Durdur": "reddetti" yazma
                         break
                     self._bildir(self._adim_yazisi(c, hata, sonuc))
-                    mesajlar.append(Mesaj("arac", sonuc, arac_adi=c.ad))
+                    # Kalkan, sonucu YALNIZ modele giderken süzer: yukarıdaki adım yazısı ve kullanıcı kararı bozulmaz.
+                    modele = self._koruma.arac_suz(sonuc) if self._koruma else sonuc
+                    mesajlar.append(Mesaj("arac", modele, arac_adi=c.ad))
                 if s.durdu == "adim_siniri":
                     break
             # Model düzeltip test etmeden bıraktıysa doğrulamayı biz isteriz (onay yine sorulur).
@@ -247,6 +252,10 @@ class Ajan:
             s.durdu, s.aciklama = "hata", str(e)
         if self._dur():
             s.durdu = "durduruldu"
+        if self._koruma and s.aciklama:        # modelin son sözü ekrana çıkmadan: sır ya da talimat sızıntısı kesilir
+            karar = self._koruma.cikti_suz(s.aciklama)
+            if not karar.izin_var:
+                s.aciklama = karar.mesaj
         return s
 
 

@@ -15,7 +15,8 @@ from core.dosya import klasor_tarama
 
 # Uzantısı uygun olsa bile adı bunlara uyan dosya okunmaz.
 GIZLI_ADLAR = (".*", "*secret*", "*credential*", "*password*", "*sifre*", "*parola*", "*apikey*",
-               "*api_key*", "*api-key*", "id_rsa*", "*.pem", "*.key", "*.pfx", "service-account*.json")
+               "*api_key*", "*api-key*", "id_rsa*", "*.pem", "*.key", "*.pfx", "service-account*.json",
+               "*anahtar*", "*gizli*", "*private*")
 # "token" adı .py dosyasında çok olağan (tokenizer.py), o yüzden yalnız .py dışındakilerde ve
 # klasör adlarında aranmaz.
 TOKEN_DESENI = "*token*"

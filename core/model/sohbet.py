@@ -19,12 +19,13 @@ SISTEM_TALIMATI = (
 
 class Sohbet:
     def __init__(self, saglayici, suzgecler=None, iz_dosyasi=None, depo=None, alan_id=None,
-                 akilli=None, yalniz_dosyadan=False):
+                 akilli=None, yalniz_dosyadan=False, koruma=None):
         self.saglayici = saglayici
+        self.koruma = koruma              # core.koruma.Koruma ya da None (kalkan kapalı: eskisi gibi çalışır)
         # True (uygulamanın kullandığı): model yalnız açıklama sorularında ve yalnız dosyalardaki
         # parçalarla çalışır; dosya arama gibi işler modelsiz, anında yapılır.
         self.yalniz_dosyadan = yalniz_dosyadan
-        self.suzgecler = suzgecler
+        self.suzgecler = suzgecler if suzgecler is not None else (koruma.giris_suzgecleri() if koruma else None)
         self.iz_dosyasi = iz_dosyasi or ayarlar.IZ_GUNLUGU
         self.depo = depo                  # veritabanı (yoksa sohbet yalnız bellekte tutulur)
         self.alan_id = alan_id or (depo.ilk_alan_id() if depo else None)
@@ -110,24 +111,46 @@ class Sohbet:
             gonderilecek = gonderilecek[-(ayarlar.MODEL_GECMIS_MESAJ + 1):]
             talimat = akilli_mod.DOSYA_TALIMATI
         if hazirlik and hazirlik.baglamli_soru:
-            gonderilecek[-1] = Mesaj("user", hazirlik.baglamli_soru)
+            baglamli = self.koruma.baglam_suz(hazirlik.baglamli_soru) if self.koruma else hazirlik.baglamli_soru
+            gonderilecek[-1] = Mesaj("user", baglamli)
             if not self.yalniz_dosyadan:
                 talimat += akilli_mod.EK_TALIMAT
         cevap = []
         giris = cikis = 0
         hata = None
         tamamlandi = False
+        tampon = self.koruma.cikti_tamponu() if self.koruma else None    # cevabı kayar pencereyle süzer
+        engel = None
         baslangic = time.perf_counter()
         try:
             try:
-                for parca in self.saglayici.yanit_akisi(gonderilecek, talimat):
-                    if parca.metin:
-                        cevap.append(parca.metin)
-                        yield parca.metin
-                    if parca.kullanim:
-                        giris = parca.kullanim.giris_token
-                        cikis = parca.kullanim.cikis_token
-                if "".join(cevap).strip():      # yalnız boşluktan oluşan cevap da boş sayılır
+                akis = self.saglayici.yanit_akisi(gonderilecek, talimat)
+                try:
+                    for parca in akis:
+                        if parca.metin:
+                            cevap.append(parca.metin)
+                            if tampon is None:
+                                yield parca.metin
+                            else:
+                                serbest, engel = tampon.ekle(parca.metin)
+                                if engel:
+                                    break
+                                if serbest:
+                                    yield serbest
+                        if parca.kullanim:
+                            giris = parca.kullanim.giris_token
+                            cikis = parca.kullanim.cikis_token
+                finally:
+                    if hasattr(akis, "close"):
+                        akis.close()
+                if tampon is not None and engel is None:
+                    kalan, engel = tampon.bitir()
+                    if kalan:
+                        yield kalan
+                if engel:
+                    hata = engel.kural        # günlüğe yalnız kural adı yazılır, cevabın kendisi değil
+                    yield engel.mesaj
+                elif "".join(cevap).strip():      # yalnız boşluktan oluşan cevap da boş sayılır
                     tamamlandi = True
                 else:
                     hata = "Boş cevap"
@@ -205,10 +228,14 @@ class Sohbet:
         except Exception as e:     # arama bozulursa uygulama düşmesin
             yield f"[Arama yapılamadı ({type(e).__name__}).]"
             return
-        gecmis.extend([soru, Mesaj("model", c.metin)])
+        metin = c.metin
+        if self.koruma:                     # modelsiz cevap da dosyadaki sırrı ekrana getirmesin
+            karar = self.koruma.cikti_suz(metin)
+            metin = metin if karar.izin_var else karar.mesaj
+        gecmis.extend([soru, Mesaj("model", metin)])
         self._son_yaz(gecmis, son_hazirlik=c.hazirlik, son_kaynaklar=c.kaynaklar, son_bulunanlar=c.bulunanlar)
-        yield c.metin
-        yield from self._kaydet(gecmis, alan_id, sohbet_id, soru.metin, c.metin, c.kaynaklar, c.bulunanlar)
+        yield metin
+        yield from self._kaydet(gecmis, alan_id, sohbet_id, soru.metin, metin, c.kaynaklar, c.bulunanlar)
 
     def _kaydet(self, gecmis, alan_id, sohbet_id, soru, cevap, kaynaklar, bulunanlar=()):
         if not self.depo:
